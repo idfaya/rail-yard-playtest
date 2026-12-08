@@ -1,1 +1,0 @@
-import{A as e,j as t}from"./i18n-f7xein2t.js";var n=[`en-US`,`zh-CN`];async function r(r){let i=n.filter(t=>e(t)),a=await Promise.all(i.map(r));i.forEach((n,r)=>t(n,{...e(n),...a[r].default}))}function i(e){let t=null;return()=>t??=r(t=>e[t]()).catch(e=>{throw t=null,e})}export{i as t};

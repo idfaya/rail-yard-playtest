@@ -20,7 +20,7 @@
        the visible product cannot substantiate. -->
   <meta name="description" content="Free browser armored combat: 279 vehicles, 33 destructible battlefields, and 13 modes. Plate-level armor, ballistics, modules, spotting, solo and multiplayer battles. Built with Three.js for desktop and mobile." />
   <meta name="application-name" content="Claude of Tanks" />
-  <meta name="application-version" content="v1.0.0+ge8834ea77" />
+  <meta name="application-version" content="v1.0.0+g1289926b1" />
   <!-- entry telemetry (docs/ENTRY-RESILIENCE.md): the inline watchdog beacons only when this is on; self-hosted builds set off -->
   <meta name="cot-telemetry" content="off" data-url="" />
   <link rel="canonical" href="https://cot.kevinliu.studio/" /><link rel="alternate" hreflang="en-US" href="https://cot.kevinliu.studio/"><link rel="alternate" hreflang="zh-CN" href="https://cot.kevinliu.studio/cn/"><link rel="alternate" hreflang="x-default" href="https://cot.kevinliu.studio/">
@@ -45,38 +45,9 @@
   <meta name="twitter:image" content="https://cot.kevinliu.studio/brand/og-r2/game.jpg" />
   <meta name="twitter:image:alt" content="Claude of Tanks in-engine armored battle with the commander mark" />
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Person","@id":"https://cot.kevinliu.studio/#creator","name":"Kevin B. Liu","url":"https://github.com/Kevin-Liu-01"},{"@type":"WebSite","@id":"https://cot.kevinliu.studio/#website","name":"Claude of Tanks","url":"https://cot.kevinliu.studio/","description":"Official website, playable browser game, Tank Gallery, Scene Studio, and technical documentation for Claude of Tanks.","inLanguage":"en-US","publisher":{"@id":"https://cot.kevinliu.studio/#creator"}},{"@type":"VideoGame","@id":"https://cot.kevinliu.studio/#game","name":"Claude of Tanks","url":"https://cot.kevinliu.studio/","mainEntityOfPage":{"@id":"https://cot.kevinliu.studio/#website"},"creator":{"@id":"https://cot.kevinliu.studio/#creator"},"copyrightHolder":{"@id":"https://cot.kevinliu.studio/#creator"},"image":"https://cot.kevinliu.studio/brand/og-r2/game.jpg","description":"A World of Tanks-style armored combat simulator built directly with Three.js and Vite: 279 vehicles, 33 destructible battlefields, and 13 modes, with plate-level armor, ballistics, modules, spotting, and physics. Play in your browser on desktop or mobile. Built end-to-end by a multi-agent Claude/Codex pipeline.","genre":["Vehicular combat","Simulation","Action"],"playMode":["SinglePlayer","MultiPlayer"],"gamePlatform":"Web Browser","applicationCategory":"GameApplication","operatingSystem":"Any modern operating system with a WebGL2-capable browser","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD","availability":"https://schema.org/InStock"},"screenshot":["https://cot.kevinliu.studio/media/site50-r14/stills/s21-fields-assault-close.webp","https://cot.kevinliu.studio/media/site50-r14/stills/s07-lake-shellfire.webp","https://cot.kevinliu.studio/media/site50-r14/stills/s19-roof-tiles-close.webp","https://cot.kevinliu.studio/media/site50-r14/stills/s29-fjord-road-kill.webp"]}]}</script>
-  <link rel="icon" href="/rail-yard-playtest/favicon.ico" sizes="16x16 32x32 48x48" />
-  <link rel="icon" type="image/svg+xml" href="/rail-yard-playtest/brand/favicon.svg" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/rail-yard-playtest/brand/favicon-32.png" />
-  <link rel="icon" type="image/png" sizes="192x192" href="/rail-yard-playtest/brand/favicon-192.png" />
-  <link rel="apple-touch-icon" href="/rail-yard-playtest/apple-touch-icon.png" />
-  <meta name="msapplication-config" content="/rail-yard-playtest/browserconfig.xml" />
   <meta name="msapplication-TileColor" content="#11151a" />
   <!-- BOOT SCREEN: first-paint faces, preloaded (src/ui/typeFaces.ts) -->
-  <link rel="preload" href="/rail-yard-playtest/fonts/chakra-petch/ChakraPetch-Bold-Latin.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="/rail-yard-playtest/fonts/ibm-plex-sans/IBMPlexSans-Medium-Latin1.woff2" as="font" type="font/woff2" crossorigin><style id="cot-font-faces">@layer reset,tokens,base,components,surfaces,utilities,overrides;@layer surfaces{@font-face{font-family:'Cot UI';src:url(/rail-yard-playtest/fonts/ibm-plex-sans/IBMPlexSans-Regular-Latin1.woff2);font-weight:100 449;font-display:swap}
-@font-face{font-family:'Cot UI';src:url(/rail-yard-playtest/fonts/ibm-plex-sans/IBMPlexSans-Medium-Latin1.woff2);font-weight:450 549;font-display:swap}
-@font-face{font-family:'Cot UI';src:url(/rail-yard-playtest/fonts/chakra-petch/ChakraPetch-SemiBold-Latin.woff2);font-weight:550 649;font-display:swap}
-@font-face{font-family:'Cot UI';src:url(/rail-yard-playtest/fonts/chakra-petch/ChakraPetch-Bold-Latin.woff2);font-weight:650 1000;font-display:swap}
-@font-face{font-family:'IBM Plex Mono';src:url(/rail-yard-playtest/fonts/ibm-plex-mono/IBMPlexMono-Regular-Latin1.woff2);font-weight:100 449;font-display:swap}
-@font-face{font-family:'IBM Plex Mono';src:url(/rail-yard-playtest/fonts/ibm-plex-mono/IBMPlexMono-Medium-Latin1.woff2);font-weight:450 1000;font-display:swap}
-@font-face{font-family:'IBM Plex Sans';src:url(/rail-yard-playtest/fonts/ibm-plex-sans/IBMPlexSans-Regular-Latin1.woff2);font-weight:100 449;font-display:swap}
-@font-face{font-family:'IBM Plex Sans';src:url(/rail-yard-playtest/fonts/ibm-plex-sans/IBMPlexSans-Medium-Latin1.woff2);font-weight:450 549;font-display:swap}
-@font-face{font-family:'IBM Plex Sans';src:url(/rail-yard-playtest/fonts/ibm-plex-sans/IBMPlexSans-SemiBold-Latin1.woff2);font-weight:550 1000;font-display:swap}
-@font-face{font-family:'Cot Accents';src:url(/rail-yard-playtest/fonts/cot-accents/CotAccents-Regular.woff2);font-weight:100 449;font-display:swap;unicode-range:U+0100-017F}
-@font-face{font-family:'Cot Accents';src:url(/rail-yard-playtest/fonts/cot-accents/CotAccents-Medium.woff2);font-weight:450 549;font-display:swap;unicode-range:U+0100-017F}
-@font-face{font-family:'Cot Accents';src:url(/rail-yard-playtest/fonts/cot-accents/CotAccents-SemiBold.woff2);font-weight:550 1000;font-display:swap;unicode-range:U+0100-017F}
-@font-face{font-family:'Cot Symbols';src:url(/rail-yard-playtest/fonts/cot-symbols/CotSymbols-Medium.woff2);font-weight:100 549;font-display:swap;unicode-range:U+0141-0142,U+017B-017C,U+2190-2193,U+221E,U+2264-2265}
-@font-face{font-family:'Cot Symbols';src:url(/rail-yard-playtest/fonts/cot-symbols/CotSymbols-Bold.woff2);font-weight:550 1000;font-display:swap;unicode-range:U+0141-0142,U+017B-017C,U+2190-2193,U+221E,U+2264-2265}
-@font-face{font-family:'Cot Fallback';src:local('Arial'),local('ArialMT'),local('Liberation Sans'),local('Arimo'),local('Roboto');font-weight:100 549;size-adjust:103.2%;ascent-override:99.3%;descent-override:26.6%;line-gap-override:0%}
-@font-face{font-family:'Cot Fallback';src:local('Arial Bold'),local('Arial-BoldMT'),local('Liberation Sans Bold'),local('Arimo Bold'),local('Roboto Bold');font-weight:550 649;size-adjust:99.1%;ascent-override:100.1%;descent-override:31.1%;line-gap-override:0%}
-@font-face{font-family:'Cot Fallback';src:local('Arial Bold'),local('Arial-BoldMT'),local('Liberation Sans Bold'),local('Arimo Bold'),local('Roboto Bold');font-weight:550 649;size-adjust:91.9%;ascent-override:107.9%;descent-override:33.5%;line-gap-override:0%;unicode-range:U+41-5A}
-@font-face{font-family:'Cot Fallback';src:local('Arial Bold'),local('Arial-BoldMT'),local('Liberation Sans Bold'),local('Arimo Bold'),local('Roboto Bold');font-weight:650 1000;size-adjust:101.2%;ascent-override:98%;descent-override:30.4%;line-gap-override:0%}
-@font-face{font-family:'Cot Fallback';src:local('Arial Bold'),local('Arial-BoldMT'),local('Liberation Sans Bold'),local('Arimo Bold'),local('Roboto Bold');font-weight:650 1000;size-adjust:93.5%;ascent-override:106.1%;descent-override:32.9%;line-gap-override:0%;unicode-range:U+41-5A}
-@font-face{font-family:'Cot Fallback';src:local('Arial Bold'),local('Arial-BoldMT'),local('Liberation Sans Bold'),local('Arimo Bold'),local('Roboto Bold');font-weight:650 1000;size-adjust:97.8%;ascent-override:101.4%;descent-override:31.5%;line-gap-override:0%;unicode-range:U+20}
-@font-face{font-family:'Cot Mono Fallback';src:local('Courier New'),local('CourierNewPSMT'),local('Liberation Mono'),local('Cousine'),local('Droid Sans Mono');font-weight:100 1000;size-adjust:100%;ascent-override:102.5%;descent-override:27.5%;line-gap-override:0%}
-@font-face{font-family:'Cot Body Fallback';src:local('Arial'),local('ArialMT'),local('Liberation Sans'),local('Arimo'),local('Roboto');font-weight:100 549;size-adjust:103.2%;ascent-override:99.3%;descent-override:26.6%;line-gap-override:0%}
-@font-face{font-family:'Cot Body Fallback';src:local('Arial Bold'),local('Arial-BoldMT'),local('Liberation Sans Bold'),local('Arimo Bold'),local('Roboto Bold');font-weight:550 1000;size-adjust:97%;ascent-override:105.7%;descent-override:28.4%;line-gap-override:0%}
-:root{--font-ui:'Cot UI','Cot Accents','Cot Symbols','Cot Fallback','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;--hud-font:var(--font-ui);--font-mono:'IBM Plex Mono','Cot Mono Fallback',ui-monospace,monospace;--font-body:'IBM Plex Sans','Cot Accents','Cot Symbols','Cot Body Fallback','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif}
+  <style id="cot-font-faces">@layer reset,tokens,base,components,surfaces,utilities,overrides;@layer surfaces{:root{--font-ui:'Cot UI','Cot Accents','Cot Symbols','Cot Fallback','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif;--hud-font:var(--font-ui);--font-mono:'IBM Plex Mono','Cot Mono Fallback',ui-monospace,monospace;--font-body:'IBM Plex Sans','Cot Accents','Cot Symbols','Cot Body Fallback','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC',sans-serif}
 :where(b,strong){font-weight:700}
 .num{font-family:var(--font-mono)!important;font-variant-numeric:lining-nums tabular-nums;font-feature-settings:'ss04'}
 :where(p,li,dd,blockquote) :where(b,strong){font-family:var(--font-body)}
@@ -744,29 +715,30 @@
       };
     })();
   </script>
-  <script type="module" crossorigin src="/rail-yard-playtest/assets/main-h9ipzb2f.js"></script>
-<link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/i18nCatalogEnUS-bc1pzsdo.js">
+  <script type="module" crossorigin src="/rail-yard-playtest/assets/main-lpcoqtwp.js"></script>
+<link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/i18nCatalogEnUS-cjus32hh.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/preload-helper-lr9qjrqr.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/i18n-f7xein2t.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/i18n-4hj5jkfs.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/three.core-om7amj4v.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/turretSeatPlane-jxcepp68.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/collision-opvsy1a2.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/turretSeatPlane-fkxdhaiz.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/collision-jeen2enu.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/three.module-nlr1xus8.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/fleetSpecRegistry-bnguom3q.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/botCallsigns-e7vcmsah.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/botCallsigns-mg0ui588.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/programVariants-l1p21tc1.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/groundBounce-gbs34vnp.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/groundBounce-bf275wlk.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/brickYardLayout-krxqrxh4.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/shellSpec-leudiol7.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/matchRuleset-l0x6388r.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/matchRuleset-bjaoy6as.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/yardMapArt-k2y23rnh.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/roleProfiles-c49ly5cj.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/vehicleActions-lqx27ffe.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/stateCore-671mos4p.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/vehicleActions-co9myrwr.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/stateCore-luruy52l.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/waterContactMask-kyoy06ic.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/renderLayers-lmftmjox.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/authorship-dcwbmsi8.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/taxonomy-f4yrdoqj.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/specs-c5pg15vg.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/taxonomy-o2gdx0fe.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/specs-caoerm4z.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/vehicleAuxiliaryGeometry-ieaxmrzy.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/quality-klo1wr6o.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/nightLightingRuntime-b3dac0kd.js">
@@ -774,21 +746,21 @@
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/customCamoCanvas-mrfs314h.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/vehicleReadability-eieu2j4n.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/flagCodes-kxymefxx.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/vehicleMarkings-d4fugxwi.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/vehicleMarkings-k63silh8.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/appearanceAudit-eyg67p8o.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/materials-e4a4sz4p.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/materials-fh4lybzf.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/BufferGeometryUtils-hdhg6t2n.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/treeSprayAtlas-j0fyp5m5.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/missionDockVolumes-o05ncdso.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/gunPitchLimits-dnifzhbq.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/decorations-d7hwiqos.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/decorations-bjqxn88b.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/wreckDents-nyuyy2jr.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/nightEmissionMaterial-nrhfhl4n.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/vehicleNightLighting-mbqjk0jj.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/equipmentDamage-gmmyzali.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/presentationAnchors.generated-bai480nt.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/clock-btrxtvyn.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/tankFactoryCore-cm2888hn.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/tankFactoryCore-65u3yk4m.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/fonts-czojaxa9.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/icon-nu711v47.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/uiIcons-jf7x7urr.js">
@@ -798,59 +770,60 @@
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/frameScheduler-jhuduy3w.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/programWarm-iyf8e45o.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/combatWarmCoordinator-g39lb6wi.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/fleetLayouts-b8h5vdwd.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/t90msXArmor-owhtn5f6.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/fleetLayouts-gyib0j7e.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/t90msXArmor-fqi7y1k0.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/moduleCatalog-c1zy65l1.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/fleetFactory-ea7dxyne.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/flags-g8vknppu.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/fleetFactory-cmlxr9f4.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/inlineArt-iozpomqb.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/flags-e8t7p0ro.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/testDriveLink-huxiaouc.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/icons-n3nw8hrd.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/tankThumbs-g7hieya8.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/structureGroundOcclusion-oj5qt3uc.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/icons-ih0tquyo.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/tankThumbs-dha1fhju.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/structureGroundOcclusion-hbq8kxhg.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/battleWeatherPolicy-n6i2w6qu.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/battleTimeChoices-ksq2cmmn.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/battleTimeChoices-f4gospgs.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/teamNations-ofqtw990.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/campaignOperations-j53g2bes.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/debugIntent-bc9of2jo.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/catalog-f38zkc3y.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/mapNames-olcwa80k.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/mapNames-ivhz726h.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/resourceLifetime-d3hkb3f5.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/mapThumbs-jz71wwo7.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/mapBackdrop-n3gthlfp.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/mapThumbs-ouwp0zmr.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/mapBackdrop-nlwnf1i1.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/garagePresentationPose-ct8qnohx.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/garageHardstandProgram-m0honqt8.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/garageStage-i97lr1m9.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/garageStage-hk7808ng.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/deploymentWarm-dw6l55am.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/destructibles-hkvtrele.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/garageSkyPresets-brbm9exu.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/sceneWind-i5a0f9xi.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/terrainDeformation-o09datv9.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/kitPicker-g2q3uky5.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/modal-eck2poh5.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/brandMark-bh87m59r.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/gameModeCatalog-mm7j5qt4.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/battleLoad-fqxjpxfh.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/sceneWind-nid6pf5d.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/terrainDeformation-ex1n4m56.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/kitPicker-efz6he3n.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/modal-j0272ttu.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/brandMark-ch973myb.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/gameModeCatalog-h8ihkpba.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/battleLoad-ijder62s.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/movementDispersion-n8dtq0w5.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/equipment-0vepbldj.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/equipIcons-kb6fdyog.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/equipment-2j62lihg.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/equipIcons-mhaxxx1z.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/playMode-myimkl9w.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/moduleRegistry-kyafbh7s.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/moduleRegistry-d53ksk73.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/specialActionPolicy-lsn2sceb.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/teamArrangement-omm1ris3.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/teamArrangement-bu7gwc3h.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/wheelNotches-b5v10t0v.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/gunshipVisual-hnpvsphr.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/crewVoice-et0c72r6.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/rosterState-lg4eouaa.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/medalArt-jmngj0xb.js">
-  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/juggernautVisual-l1wfehud.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/rosterState-f2owi8on.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/medalArt-jnnr1npc.js">
+  <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/juggernautVisual-gi9bifeo.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/juggernautScale-lrjjwa6k.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/telemetry-bexbrxp2.js">
   <link rel="modulepreload" crossorigin href="/rail-yard-playtest/assets/eraActivation-drqx38a1.js">
   <link rel="stylesheet" crossorigin href="/rail-yard-playtest/assets/main-n95ykz99.css">
   <link rel="stylesheet" crossorigin href="/rail-yard-playtest/assets/designTokens-y1rh6gkz.css">
   <link rel="stylesheet" crossorigin href="/rail-yard-playtest/assets/richTooltip-ab6ivnse.css">
-  <meta name="cot-locale-catalog" data-locale="zh-CN" content="/rail-yard-playtest/assets/i18nCatalogZhCN-v1sjfvb5.js">
-</head>
+  <meta name="cot-locale-catalog" data-locale="zh-CN" content="/rail-yard-playtest/assets/i18nCatalogZhCN-kc9xkogj.js">
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTIwIj48cmVjdCB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEyMCIgcng9IjI2IiBmaWxsPSIjMTUxYjFkIi8+CjxwYXRoIGQ9Ik04IDE4aDM4djExSDh6bTQzIDBoMzh2MTFINTF6bS0zMSAxNmgzOHYxMUgyMHptNDMgMGgzOHYxMUg2M3oiIGZpbGw9IiM5ODU3NDAiLz4KPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMiA0MCkiIGZpbGw9IiNlNWJkNzgiPjxwYXRoIGQ9Ik0xNSAzOWg2OGwxMSAxMC02IDEySDE4TDcgNTB6TTI3IDM4bDUtMTMgMjYtNSAxNCA2IDYgMTN6TTY1IDI4bDQ4LTV2NWwtNDMgNXoiLz48L2c+PC9zdmc+"></head>
 <body><script id="cot-responsive-seed">(function(){let e=Object.freeze({phone:Object.freeze({min:0,max:519}),compact:Object.freeze({min:520,max:767}),tablet:Object.freeze({min:768,max:1099}),laptop:Object.freeze({min:1100,max:1439}),desktop:Object.freeze({min:1440,max:1/0})}),t=Object.freeze({short:Object.freeze({min:0,max:519}),compact:Object.freeze({min:520,max:719}),standard:Object.freeze({min:720,max:899}),tall:Object.freeze({min:900,max:1/0})}),n=(e,t,n)=>Math.min(n,Math.max(t,e));function r(t){let n=Number.isFinite(t)?Math.max(0,t):0;return n<=e.phone.max?`phone`:n<=e.compact.max?`compact`:n<=e.tablet.max?`tablet`:n<=e.laptop.max?`laptop`:`desktop`}function i(e){let n=Number.isFinite(e)?Math.max(0,e):0;return n<=t.short.max?`short`:n<=t.compact.max?`compact`:n<=t.standard.max?`standard`:`tall`}function a({width:e,height:t,offsetLeft:a=0,offsetTop:o=0,visualScale:s=1,coarsePointer:c=!1,hover:l=!0}={}){let u=typeof e==`number`&&Number.isFinite(e)?Math.max(1,e):1,d=typeof t==`number`&&Number.isFinite(t)?Math.max(1,t):1,f=typeof a==`number`&&Number.isFinite(a)?Math.max(0,a):0,p=typeof o==`number`&&Number.isFinite(o)?Math.max(0,o):0,m=typeof s==`number`&&Number.isFinite(s)?Math.max(.01,s):1,h=r(u),g=i(d),_=u<=380?`narrow`:`roomy`,v=d<=430?`tight`:`roomy`,y=u>=d?`landscape`:`portrait`,b=c||!l?`coarse`:`fine`,x=b===`coarse`&&y===`landscape`&&u>=900&&d>=600,S=g===`short`||h===`phone`||h===`compact`||h===`tablet`&&(u<900||b===`coarse`&&!x)||h===`laptop`&&b===`coarse`&&!x,C=S,w=n(Math.min(u/1440,d/900),.78,1.08);return Object.freeze({width:u,height:d,offsetLeft:f,offsetTop:p,visualScale:m,widthBand:h,heightBand:g,widthDensity:_,heightDensity:v,orientation:y,input:b,overlayPanels:S,compactHeader:C,scale:w})}let o=e=>typeof e==`number`&&Number.isFinite(e)&&e>0?e:0;function s(e,t){let n=o(e),r=o(t);return!n||!r||Math.abs(r-n)<=1?1:r/n}function c(e=globalThis.window){return e?.visualViewport?.scale===1?1:s(e?.visualViewport?.width,e?.document?.documentElement?.clientWidth)}function l(e=globalThis.window){let t=e?.visualViewport,n=c(e),r=n!==1,i=o(t?.width),a=o(t?.height);return{width:Math.max(1,Math.round(i?i*n:o(e?.innerWidth)||1)),height:Math.max(1,Math.round(a?a*n:o(e?.innerHeight)||1)),offsetLeft:r?0:Math.round(t?.offsetLeft||0),offsetTop:r?0:Math.round(t?.offsetTop||0),visualScale:o(t?.scale)||1,pinchFactor:n}}function u(e,t,n){return{...l(e),coarsePointer:!!t?.matches,hover:!!n?.matches}}function d(e){return{data:{cotWidth:e.widthBand,cotHeight:e.heightBand,cotWidthDensity:e.widthDensity,cotHeightDensity:e.heightDensity,cotOrientation:e.orientation,cotInput:e.input,cotPanels:e.overlayPanels?`overlay`:`persistent`,cotViewport:`visual`},vars:{"--cot-viewport-width":`${e.width}px`,"--cot-viewport-height":`${e.height}px`,"--cot-ui-scale":e.scale.toFixed(4)}}}function f(e=globalThis.window,t=globalThis.document){if(!e||!t?.documentElement||!t.body)return;let{data:n,vars:r}=d(a(u(e,e.matchMedia?.(`(pointer: coarse)`),e.matchMedia?.(`(hover: hover)`))));for(let[e,r]of Object.entries(n))t.body.dataset[e]=r;for(let[e,n]of Object.entries(r))t.documentElement.style.setProperty(e,n)}f()})();</script>
   <div id="app"></div>
 
@@ -904,7 +877,7 @@
         <span class="cot-github-stars"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 1.7 1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.5l-3.8 2 .7-4.3-3.1-3 4.3-.6Z"/></svg><span data-github-stars data-github-stars-state="loading" aria-busy="true" aria-label="Loading GitHub star count" data-datum="github-stars"></span></span>
       </a>
     </div>
-    <div class="cot-boot-foot num" data-datum="version">v1.0.0+ge8834ea77</div>
+    <div class="cot-boot-foot num" data-datum="version">v1.0.0+g1289926b1</div>
   </div>
 
   <dialog class="cot-credits" id="cot-credits" data-cot-boot-control aria-labelledby="cot-credits-title">
@@ -912,7 +885,6 @@
     <div class="cot-credits-scroll">
     <div class="cot-credits-grid">
       <figure class="cot-credits-profile">
-        <img class="cot-credits-portrait" src="/rail-yard-playtest/brand/kevin-liu.jpg" width="460" height="460" alt="Kevin B. Liu" data-i18n-alt="credits.portraitAlt" loading="lazy" decoding="async" />
       </figure>
       <div class="cot-credits-copy">
         <h2 id="cot-credits-title">Kevin B. Liu</h2>

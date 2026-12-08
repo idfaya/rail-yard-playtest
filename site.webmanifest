@@ -1,24 +1,17 @@
 {
   "name": "Brick Assembly Yard",
   "short_name": "Brick Yard",
-  "description": "Single-player tank defense playtest",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#0b0e11",
-  "theme_color": "#0b0e11",
+  "background_color": "#151b1d",
+  "theme_color": "#151b1d",
   "icons": [
     {
-      "src": "./brand/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "./brand/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
+      "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTIwIj48cmVjdCB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEyMCIgcng9IjI2IiBmaWxsPSIjMTUxYjFkIi8+CjxwYXRoIGQ9Ik04IDE4aDM4djExSDh6bTQzIDBoMzh2MTFINTF6bS0zMSAxNmgzOHYxMUgyMHptNDMgMGgzOHYxMUg2M3oiIGZpbGw9IiM5ODU3NDAiLz4KPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMiA0MCkiIGZpbGw9IiNlNWJkNzgiPjxwYXRoIGQ9Ik0xNSAzOWg2OGwxMSAxMC02IDEySDE4TDcgNTB6TTI3IDM4bDUtMTMgMjYtNSAxNCA2IDYgMTN6TTY1IDI4bDQ4LTV2NWwtNDMgNXoiLz48L2c+PC9zdmc+",
+      "sizes": "any",
+      "type": "image/svg+xml"
     }
   ]
 }

@@ -1,0 +1,1 @@
+export{t as flagIconHTML,n as flagIconUrl}from"./flags-e8t7p0ro.js";
