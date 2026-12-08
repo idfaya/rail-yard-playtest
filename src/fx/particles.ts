@@ -23,11 +23,6 @@ type Vec3Tuple = readonly [number, number, number];
 type ParticlePoolName = 'smoke' | 'fire' | 'billow' | 'psmoke' | 'dust'
   | 'flash' | 'jet' | 'sparks' | 'debris' | 'screen';
 
-interface ParticleTextureWarmOptions {
-  /** Default preloads assets; ready-only never waits on or starts asset requests. */
-  assets?: 'preload' | 'ready-only';
-}
-
 interface ParticleEngineContext {
   readonly scene?: {
     readonly userData?: {
@@ -117,15 +112,6 @@ export function mulberry32(a: number): Rng {return function(){a|=0;a=a+0x6D2B79F
   t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 
 const POOL_SIZES = { smoke: 2048, fire: 1024, billow: 256, psmoke: 384, screen: 768, dust: 1024, sparks: 512, debris: 256, flash: 128, jet: 64 };
-const PARTICLE_TEXTURE_ASSETS = Object.freeze({
-  smoke: '/fx/particles-smoke.webp',
-  fire: '/fx/particles-fire.webp',
-  prop: '/fx/particles-prop.webp',
-  dust: '/fx/particles-dust.webp',
-  flash: '/fx/particles-flash.webp',
-  jet: '/fx/particles-jet.webp',
-});
-
 // ---------------------------------------------------------------------------
 // GLSL — shared helpers
 // ---------------------------------------------------------------------------
@@ -1644,9 +1630,6 @@ export function createParticleSystem(
   // A companion samples the owner's sheets; the owner alone bakes them.
   let texturesBaked = !!share;
   let textureBakeGen: Generator<void, void, void> | null = null;
-  let textureAssetImages: Record<keyof typeof PARTICLE_TEXTURE_ASSETS, HTMLImageElement> | null = null;
-  let textureAssetPromise: Promise<boolean> | null = null;
-
   function installBakedTexture(tex: THREE.Texture, baked: THREE.CanvasTexture): void {
     // STUDIO selftest fix: the 4×4 placeholder HAS usually been uploaded by
     // now — pool meshes render every frame at instanceCount 0, and a zero-
@@ -1663,59 +1646,6 @@ export function createParticleSystem(
     // the baked wrapper itself was never uploaded; dropping it frees only
     // CPU-side state
     baked.dispose();
-  }
-
-  function installTextureImage(tex: THREE.Texture, image: HTMLImageElement): void {
-    tex.dispose();
-    tex.image = image;
-    tex.needsUpdate = true;
-  }
-
-  function loadTextureImage(src: string): Promise<HTMLImageElement> {
-    return new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.decoding = 'async';
-      image.onload = async () => {
-        // onload guarantees bytes/dimensions, not that every browser has
-        // completed PNG decode. Resolve only after decode so the first
-        // renderer.initTexture cannot inherit a synchronous image decode.
-        try { await image.decode?.(); } catch (_) { /* onload is fallback */ }
-        resolve(image);
-      };
-      image.onerror = () => reject(new Error(`Particle atlas failed to load: ${src}`));
-      image.src = src;
-    });
-  }
-
-  function preloadTextures(): Promise<boolean> {
-    if (texturesBaked || textureAssetImages) return Promise.resolve(true);
-    if (!textureAssetPromise) {
-      textureAssetPromise = Promise.all(Object.entries(PARTICLE_TEXTURE_ASSETS).map(
-        async ([name, src]) => [name, await loadTextureImage(src)] as const,
-      )).then((entries) => {
-        textureAssetImages = Object.fromEntries(entries) as Record<
-          keyof typeof PARTICLE_TEXTURE_ASSETS,
-          HTMLImageElement
-        >;
-        return true;
-      }).catch(() => false);
-    }
-    return textureAssetPromise;
-  }
-
-  function installTextureAssets(): boolean {
-    if (texturesBaked || !textureAssetImages) return texturesBaked;
-    // An existing generator owns this bake. Late image decode or another warm
-    // caller must join it, not replace part of its deterministic output.
-    if (textureBakeGen) return false;
-    installTextureImage(smokeTex, textureAssetImages.smoke);
-    installTextureImage(fireTex, textureAssetImages.fire);
-    installTextureImage(propTex, textureAssetImages.prop);
-    installTextureImage(dustTex, textureAssetImages.dust);
-    installTextureImage(flashTex, textureAssetImages.flash);
-    installTextureImage(jetTex, textureAssetImages.jet);
-    texturesBaked = true;
-    return true;
   }
 
   function* warmTextureSteps(): Generator<void, void, void> {
@@ -1749,7 +1679,6 @@ export function createParticleSystem(
 
   function warmTextures(): void {
     if (texturesBaked) return;
-    if (installTextureAssets()) return;
     const g = textureBakeGen || (textureBakeGen = warmTextureSteps());
     try {
       for (;;) {
@@ -1763,13 +1692,8 @@ export function createParticleSystem(
     }
   }
 
-  async function warmTexturesChunked(
-    yieldFrame: () => Promise<void>,
-    { assets = 'preload' }: ParticleTextureWarmOptions = {},
-  ): Promise<void> {
+  async function warmTexturesChunked(yieldFrame: () => Promise<void>): Promise<void> {
     if (texturesBaked) return;
-    if (assets === 'preload') await preloadTextures();
-    if (installTextureAssets()) return;
     const g = textureBakeGen || (textureBakeGen = warmTextureSteps());
     for (;;) {
       if (textureBakeGen !== g) return;
@@ -2062,7 +1986,6 @@ export function createParticleSystem(
      */
     warmTextures,
     warmTexturesChunked,
-    preloadTextures,
 
     /** Current internal clock (seconds). @returns {number} */
     getTime() { return uTime.value; },

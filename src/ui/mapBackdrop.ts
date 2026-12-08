@@ -29,6 +29,7 @@ export interface ViewportSample {
 
 /** The 1280×720 card of a battlefield, or null when none is published. */
 export function mapCardFor(mapId: string): string | null {
+  if (mapId === 'railyard' || mapId === 'verdant') return MAP_HEROES[mapId];
   return Object.hasOwn(MAP_HEROES, mapId) && !MAPS_WITHOUT_CARD.has(mapId) ? `/maps/cards/${mapId}.webp` : null;
 }
 

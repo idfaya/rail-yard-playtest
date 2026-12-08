@@ -28,7 +28,7 @@ await Promise.all([
   copy(resolve(build, 'assets'), 'assets'),
   ...[
     'audio', 'fonts', 'fx', 'textures/garage', 'favicon.ico', 'apple-touch-icon.png',
-    'media/site50-r14/stills/s21-fields-assault-boot.webp', 'minimaps/objectives.json',
+    'minimaps/objectives.json',
   ].map(copyPublic),
 ]);
 for (const path of ['LICENSE', 'NOTICE.md', 'LICENSE-POLICY.md', 'LICENSES', 'docs/ATTRIBUTION.md']) {
@@ -43,15 +43,8 @@ const brand = [
 ];
 for (const name of brand) await copyPublic(`brand/${name}`);
 
-// Railyard's terrain palette and the Verdant startup fallback.
-for (const set of ['Grass004', 'Ground071', 'PavingStones046', 'Rock058']) {
-  for (const layer of ['AmbientOcclusion', 'Color', 'NormalGL', 'Roughness']) {
-    await copyPublic(`textures/terrain/${set}_1K-JPG_${layer}.webp`);
-  }
-}
-
 for (const map of ['railyard', 'verdant']) {
-  for (const dir of ['maps', 'maps/cards', 'maps/thumbs', 'minimaps']) await copyPublic(`${dir}/${map}.webp`);
+  await copyPublic(`minimaps/${map}.webp`);
 }
 
 const tank = 'm48a5_patton';

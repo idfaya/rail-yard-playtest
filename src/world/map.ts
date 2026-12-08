@@ -43,7 +43,6 @@ import type { CrushableRecord } from './props.ts';
 import { createGroundCoverClearance } from './groundCoverClearance.ts';
 import { withGroundCoverHoles, type GroundCoverHole } from './sceneryPlan.ts';
 import { clearShrubsFromSolids } from './shrubClearance.ts';
-import { prepareSourcedTerrain } from './sourcedTextures.ts';
 import { getDeviceTier, resolvePresetName } from '../engine/quality.ts';
 import { splitProgramVariants } from '../engine/programVariants.ts';
 import { loadEarthLand, skyDrawsEarth } from '../engine/earthLandAccess.ts';
@@ -450,8 +449,6 @@ export async function createMapAsync(
   const architecture = config.props?.architecture;
   const regionalStylesReady = loadRegionalArchitectures([architecture, borderArchitectureIdOf(config.id, architecture)]);
   regionalStylesReady.catch(() => { /* awaited before assembling the world */ });
-  const terrainConfig: TerrainMapConfig = config;
-  const terrainSources = prepareSourcedTerrain(config.id, terrainConfig.splat || {}, { worker: true });
   // (and the horizon ring's geometry pipeline in its own worker, supplied to the terrain build through the ring's hook and
   // taken after its chunks; a rematch on the same map takes the kept ring instead — horizonRingPrefetch.ts)
   // (the horizons stream, 2026-10-13, HL-3) a migrated map builds the Hinterland in its worker instead of the ring: its
@@ -496,7 +493,7 @@ export async function createMapAsync(
         // Heightfield/collision/spotting data remains complete and deterministic.
         streamFarLods: true,
         focus: heightField._layout.spawns.player,
-      }, terrainSources));
+      }));
     submitPrograms(terrain);
     await step('Planting vegetation', 0.58);
     const vegetation = await createVegetationAsync(heightField, engineCtx, 2001, config,
@@ -528,9 +525,6 @@ export async function createMapAsync(
     // (the Hinterland's worker may still be answering when the build ends: its land attaches when it does; only a build
     // that failed or was cancelled stops it)
     if (hinterlandSource) { withdrawHinterland(hinterlandSource); if (!completed) hinterlandSource.dispose(); }
-    if (!completed) {
-      try { terrainSources.cancel?.(); } catch { /* preserve the original build failure */ }
-    }
   }
 }
 

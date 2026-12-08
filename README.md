@@ -21,4 +21,4 @@ The source lives on `source`. GitHub Pages serves the contents of `dist/` from `
 
 See [NOTICE](NOTICE.md), [the license policy](LICENSE-POLICY.md), and [third-party attribution](docs/ATTRIBUTION.md).
 
-The playtest stores compressed runtime textures and audio directly. Terrain color and normal maps stay at 1024 px. Roughness and ambient-occlusion maps use 512 px. Sound banks keep up to two variants and only the weapon and engine families present in this battle.
+The browser generates the terrain material maps, particle sheets, and loading-screen illustration. The illustration uses the same yard layout as the battle. The asset directory retains recorded audio, the specialized volume-effect atlases, and interface media.

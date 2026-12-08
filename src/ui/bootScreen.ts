@@ -24,7 +24,7 @@
  * still be captured.
  */
 
-import { TRANSITION_SHOTS } from './featuredShots.ts';
+import { yardMapArtUrl } from './yardMapArt.ts';
 import { mountGitHubStars } from './githubStars.ts';
 import { preloadImage } from './imagePreload.ts';
 import { t } from './i18n.ts';
@@ -141,7 +141,7 @@ const $ = <ElementType extends HTMLElement = HTMLElement>(id: string): ElementTy
 // Garage gallery. The first shot has a small boot derivative; later shots are
 // fetched only if the player leaves the entry gate open long enough to see
 // another frame.
-const BOOT_HERO_SHOTS = TRANSITION_SHOTS;
+const BOOT_HERO_SHOTS = [{ img: yardMapArtUrl(), focal: 'center' }] as const;
 const HERO_ROTATE_MS = 9000;
 /** The progress fill moves only when the load does: each step runs STEP_MS (the --dur-base motion step) and the finished
  *  load fills it in DONE_MS (--dur-screen). It never creeps on a timer (Main, 2026-10-26: a bar that moves without real
@@ -178,7 +178,7 @@ function startBootHero(): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
   let generation = 0;
-  const urlFor = (shot: (typeof BOOT_HERO_SHOTS)[number]): string => shot.bootImg || shot.img;
+  const urlFor = (shot: (typeof BOOT_HERO_SHOTS)[number]): string => shot.img;
 
   const schedule = (): void => {
     if (stopped || document.hidden || timer || BOOT_HERO_SHOTS.length < 2) return;

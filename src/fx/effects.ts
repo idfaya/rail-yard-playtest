@@ -6367,12 +6367,12 @@ function* createFxSteps(
 
     /** Decode deterministic prebuilt atlases during quiet garage time. */
     preloadTextures() {
-      return Promise.all([particles.preloadTextures(), vol ? vol.warm() : Promise.resolve(true)]).then(([a]) => a);
+      return vol ? vol.warm() : Promise.resolve(true);
     },
 
     /** Bake deterministic sprite sheets cooperatively with the caller's yielder. */
-    warmTexturesChunked(yieldFrame: () => Promise<void>, options?: { assets?: 'preload' | 'ready-only' }) {
-      return Promise.all([particles.warmTexturesChunked(yieldFrame, options), vol ? vol.warm() : Promise.resolve(true)])
+    warmTexturesChunked(yieldFrame: () => Promise<void>) {
+      return Promise.all([particles.warmTexturesChunked(yieldFrame), vol ? vol.warm() : Promise.resolve(true)])
         .then(() => undefined);
     },
 

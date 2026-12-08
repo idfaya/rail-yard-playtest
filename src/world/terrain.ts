@@ -1,6 +1,6 @@
 import { smoothRoadGradesByDistance, blendRoadNetworkGrades } from './maps/roadGradeSmoothing.ts';
 import { fadeDistantCoastShadows } from './coastShadow.ts';
-import { bindAutumnHorizonGround, refreshHorizonGroundTone } from './horizonAutumnGround.ts';
+import { bindAutumnHorizonGround } from './horizonAutumnGround.ts';
 import { finishHorizonRingGeometry, horizonRingFinished } from './horizonRingFinish.ts';
 import { continuedGroundAt } from './horizonSurface.ts';
 import { planAssaultTrenchLines, planFieldTrenchLines, assaultTeamCenters, assaultTrenchCarveDepth, FIELD_TRENCH, type AssaultTrenchPlan } from '../sim/assaultLines.ts';
@@ -19,8 +19,7 @@ import {
   type TerrainLodLevel,
 } from './terrainLodPolicy.ts';
 import { SimplexNoise } from '../engine/simplexFast.ts';
-import { applySourcedTerrain, prepareSourcedTerrain, resolveSourcedTerrainPalette, sourcedTerrainLayerPlanned, sourcedTerrainLayerSet,
-  type TerrainPaletteId, type TerrainSourcePreparation } from './sourcedTextures.ts';
+import { resolveSourcedTerrainPalette, sourcedTerrainLayerSet, type TerrainPaletteId } from './sourcedTextures.ts';
 import type { HorizonMapConfig, HorizonRingPipeline } from './maps/horizon.ts';
 // The visual horizon installs its ring (horizonRingHook.ts); the authority's height field must not carry it.
 import { horizonRing, horizonRingSupplyFor, type HorizonRing } from './horizonRingHook.ts';
@@ -803,8 +802,7 @@ interface TerrainIndexRecord {
 }
 
 type TerrainIndexPool = Map<number, TerrainIndexRecord>;
-type TerrainSourceCheckpoint = () => Promise<void>;
-type TerrainBuildProgress = readonly [number, number, boolean, TerrainSourceCheckpoint?];
+type TerrainBuildProgress = readonly [number, number, boolean];
 type TerrainBuildTick = (completed: number, total: number) => Promise<void> | void;
 
 interface TerrainProgressState {
@@ -3962,7 +3960,7 @@ function makeSandstoneLayer(
 
 function makeGroundLayer(
   seed: number,
-  kind: 'rock' | 'mud',
+  kind: 'rock' | 'mud' | 'cobble',
   anisotropy: number,
   tone: ToneFunction | null = null,
   roughMul = 1,
@@ -3975,12 +3973,12 @@ function makeGroundLayer(
 
 function* makeGroundLayerSteps(
   seed: number,
-  kind: 'rock' | 'mud',
+  kind: 'rock' | 'mud' | 'cobble',
   anisotropy: number,
   tone: ToneFunction | null = null,
   roughMul = 1,
 ): Generator<void, TerrainTextureLayer, void> {
-  const s = texSize(256); // loading-speed r1: sourced 1K set replaces this fallback
+  const s = texSize(kind === 'cobble' ? 512 : 256);
   const noi = new SimplexNoise({ random: mulberry32(seed) });
   const px = new Uint8ClampedArray(s * s * 4);
   const hgt = new Float32Array(s * s);
@@ -3990,7 +3988,23 @@ function* makeGroundLayerSteps(
     for (let x = 0; x < s; x++) {
       const u = x / s, i = y * s + x, j = i * 4;
       let rough = 0.9, hn = 0.5;
-      if (kind === 'rock') {
+      if (kind === 'cobble') {
+        // The 8 x 12 staggered block pattern wraps in both directions.
+        const row = Math.floor(v * 12);
+        const p = (u * 8 + (row % 2) * 0.5) % 8;
+        const column = Math.floor(p);
+        const across = p - column;
+        const along = v * 12 - row;
+        const joint = Math.min(across, 1 - across, along, 1 - along);
+        const block = smoothstep(0.028, 0.105, joint);
+        const tile = ((column * 71 + row * 29 + column * row * 13) & 31) / 31;
+        const grain = torusNoise(noi, u, v, 47, 47, 29);
+        const light = 0.28 + block * (0.19 + tile * 0.085) + grain * 0.045;
+        _col.setHSL(0.09, 0.075 + tile * 0.055, light);
+        hn = 0.28 + 0.43 * block + 0.085 * grain;
+        rough = 0.88 - 0.075 * block + 0.025 * grain;
+        nStrength = 1.25;
+      } else if (kind === 'rock') {
         const tone = torusNoise(noi, u, v, 3, 3, 17) * 0.5 + 0.5;
         const r1 = 1 - Math.abs(torusNoise(noi, u, v, 6, 6, 41));
         const r2 = 1 - Math.abs(torusNoise(noi, u, v, 15, 15, 8));
@@ -8299,19 +8313,16 @@ function* createSplatMaterialSteps(
   mapId = 'verdant',
   landformW: HeightField['_mesaW'] = null,
   waterWetnessAt: HeightField['_waterWetnessAt'] | null = null,
-  sourcePreparation: TerrainSourcePreparation | null = null,
   seaOpenings: readonly SeaOpening[] = [],
   sky: { sunAzimuthDeg?: number; sunElevationDeg?: number } | null = null,
   outlandWaterAt: HeightField['getOutlandWaterAt'] | null = null,
   sorWetnessAt: HeightField['_sorWetnessAt'] | null = null,
   landUseProfileOverride: LandUseProfile | null = null,
-): Generator<void | TerrainSourceCheckpoint, {
+): Generator<void, {
   material: THREE.MeshStandardMaterial; textures: THREE.Texture[];
   waterMask: THREE.Texture; waterNormal: THREE.Texture;
   /** Round 47: the baked bay-contour mask past the square and the world size it spans (m). */
   outlandWater: { texture: THREE.Texture; sizeM: number };
-  /** Settles when the sourced textures have replaced the procedural layers in place (or failed to). */
-  sourcedReady?: Promise<void>;
 }, void> {
   const S = splatCfg || {};
   // ground lane (2026-10-05): the map's own snow-on-rock law, or null — today's exact source (snowRockHoldLine)
@@ -8332,39 +8343,19 @@ function* createSplatMaterialSteps(
   // every steep face seen at grazing angles (mesa flanks, cut banks): past a
   // 4:1 footprint the sampler can only blur along the compressed axis.
   const aniso = Math.max(16, engineCtx.anisotropy ?? 4);
-  function* prepareSourceLayer(key: 'G' | 'D' | 'R'): Generator<TerrainSourceCheckpoint, void, void> {
-    if (sourcePreparation?.prepareLayer) yield () => sourcePreparation.prepareLayer!(key);
-  }
-  yield* prepareSourceLayer('G');
-  const grass = sourcePreparation?.tryCreateLayer('G', aniso)
-    ?? makeGrassLayer(3000, aniso, S.grassTone || null);
+  const grass = makeGrassLayer(3000, aniso, S.grassTone || null);
   yield;
-  yield* prepareSourceLayer('D');
-  const dirt = sourcePreparation?.tryCreateLayer('D', aniso)
-    ?? makeDirtLayer(3001, aniso, S.dirtTone || null);
+  const dirt = makeDirtLayer(3001, aniso, S.dirtTone || null);
   yield;
-  // r7: cfg.splat.sandstone routes the R layer to the stratified
-  // sedimentary painter (desert cliffs). The sourced Rock063 set is
-  // disabled for that map in sourcedTextures.ts — its wavy metamorphic
-  // structure was the "wet-sand swirl" artifact on every canyon wall.
-  yield* prepareSourceLayer('R');
-  const rock = sourcePreparation?.tryCreateLayer('R', aniso) ?? (S.sandstone
+  const pavedRock = sourcedTerrainLayerSet(mapId, S, 'R') === 'cobble';
+  const rock = S.sandstone
     ? makeSandstoneLayer(3002, aniso, S.rockTone || null, S.sandstoneMarkers ?? 1)
-    : makeGroundLayer(3002, 'rock', aniso, S.rockTone || null));
+    : yield* makeGroundLayerSteps(3002, pavedRock ? 'cobble' : 'rock', aniso, S.rockTone || null);
   yield;
   const wet = yield* createWetSplatLayerSteps(S, aniso);
   yield;
   const layers = { G: grass, D: dirt, R: rock, M: wet };
-  // Deep-hunt 2026-07: sourced CC0 PBR sets (ambientCG/Poly Haven, see
-  // docs/ATTRIBUTION.md) replace the procedural layer textures in place when
-  // available; procedural stays the synchronous fallback behind the flag in
-  // sourcedTextures.ts and on any load failure.
-  const sourcedTexturesReady = sourcePreparation
-    ? sourcePreparation.apply(layers) : applySourcedTerrain(mapId, layers, S);
-  // Terrain v2 (2026-10-01, the cost pass): each albedo layer's linear mean colour and mean packed roughness, measured
-  // from the layer's own image now and again when the sourced sets replace it in place. The shader reads them where it
-  // took a deep-mip "tile mean" fetch (the far variant, the height transitions, the zero-mean octaves). Built inline:
-  // the streaming receipts re-evaluate these steps in a sandbox where a module-level helper is a ReferenceError.
+  // The far terrain shader samples the mean color and roughness of each generated layer.
   const layerMeans = {
     G: new THREE.Vector4(0.25, 0.25, 0.2, 0.92), D: new THREE.Vector4(0.25, 0.2, 0.15, 0.95),
     R: new THREE.Vector4(0.25, 0.25, 0.25, 0.85), M: new THREE.Vector4(0.12, 0.12, 0.1, 0.8),
@@ -8395,7 +8386,6 @@ function* createSplatMaterialSteps(
     measureLayerMean(layers.R.albedo, layerMeans.R); measureLayerMean(layers.M.albedo, layerMeans.M);
   };
   measureLayerMeans();
-  sourcedTexturesReady.then(measureLayerMeans, measureLayerMeans);
   const maskNoi = new SimplexNoise({ random: mulberry32(3010) });
   const mask = yield* makeMaskTextureSteps(maskNoi, layout, rockMask, waterWetnessAt,
     S.shoreDirt ? (S.seaRamp?.[0] ?? 0.40) : null, sorWetnessAt, !!S.townPaving, layout.civicGround?.lawns ?? [],
@@ -8616,8 +8606,8 @@ function* createSplatMaterialSteps(
     shader.uniforms.uRingCap = ringCapUniform; // ground lane (wave 65): set by the build from the field's highest ground
     shader.uniforms.uCaprockY = { value: new THREE.Vector2(...(S.caprockY ?? [1e9, 1e9 + 1])) }; // the Redrock lane
     // round 55: the bedded sandstone R (no sourced R in the map's plan) carries the noise wall crag, not the tile's beds
-    shader.uniforms.uBeddedR = { value: S.sandstone && !sourcedTerrainLayerPlanned(mapId, S, 'R') ? 1 : 0 };
-    shader.uniforms.uPavedRock = { value: sourcedTerrainLayerSet(mapId, S, 'R') === 'cobble' ? 1 : 0 }; // the map-borders lane
+    shader.uniforms.uBeddedR = { value: S.sandstone ? 1 : 0 };
+    shader.uniforms.uPavedRock = { value: pavedRock ? 1 : 0 }; // the map-borders lane
     // maps lane B (2026-10-03): airfield concrete and a sor's salt crust (both off unless the map authors them)
     shader.uniforms.uPaveSlab = { value: new THREE.Vector4(S.pavement ? S.pavement.slabM : 0, S.pavement?.jointM ?? 0.04,
       S.pavement?.stains ?? 1, S.pavement?.tyres ?? 1) };
@@ -8739,7 +8729,6 @@ function* createSplatMaterialSteps(
   engineCtx.setupShadowMaterial(mat, splatHook);
   // (a map's own snow-on-rock law compiles its own source, so it keys its own program; every other map keeps the key)
   mat.customProgramCacheKey = () => `world-terrain-splat-v54-${seaOpenings.length ? 'coast' : 'land'}${snowHold ? `-${snowHold.replace(/[^0-9.]+/g, '_')}` : ''}`; // terrain v3 (2026-10-02): v54
-  mat.userData.sourcedTexturesReady = sourcedTexturesReady;
   mat.userData.formationUniform = formationUniform;
   mat.userData.formationLowUniform = formationLowUniform;
   mat.userData.formationUpUniform = formationUpUniform;
@@ -8750,7 +8739,7 @@ function* createSplatMaterialSteps(
   // onBeforeCompile closures are invisible to scene resource traversal.
   // Sourced images replace these Texture objects' backing image in place,
   // so the same ten identities remain valid through async loading/reupload.
-  // the first ten owners keep their positions (refreshHorizonGroundTone reads [0] grass and [4] rock albedo); the
+  // the first ten owners keep their positions; the
   // round-47 outland bay mask is the eleventh
   return { material: mat, waterMask: mask, waterNormal: wet.normal,
     outlandWater: { texture: outlandWaterMask, sizeM: OUTLAND_WATER_MASK_SIZE_M }, textures: [
@@ -8758,7 +8747,7 @@ function* createSplatMaterialSteps(
     rock.albedo, rock.normal, wet.albedo, wet.normal, mask, noiseTex,
     outlandWaterMask, ...(groundMask === mask ? [] : [groundMask]),
     ...(maskStack.texture === groundMask ? [] : [maskStack.texture]),
-  ], sourcedReady: sourcedTexturesReady.then(() => undefined, () => undefined) };
+  ] };
 }
 
 // ---------------------------------------------------------------------------
@@ -9180,28 +9169,20 @@ export async function buildTerrainMeshesAsync(
   tick: TerrainBuildTick | null = null,
   fineSlices = false,
   streamOpts: TerrainStreamOptions | null = null,
-  sourcePreparation = prepareSourcedTerrain(cfg?.id || 'verdant', cfg?.splat || {}, { worker: true }),
 ): Promise<THREE.Group> {
   const g: Iterator<TerrainBuildProgress, THREE.Group, void> =
-    terrainBuildSteps(heightField, engineCtx, cfg, streamOpts, sourcePreparation);
+    terrainBuildSteps(heightField, engineCtx, cfg, streamOpts);
   let completed = false;
   try {
     let r = g.next();
     while (!r.done) {
-      if (tick && (fineSlices || r.value[2] || r.value[3])) await tick(r.value[0], r.value[1]);
-      if (r.value[3]) {
-        await r.value[3]();
-        // Recheck the caller's generation/pacing guard before allocating the
-        // layer textures, including cancellation during native worker work.
-        if (tick) await tick(r.value[0], r.value[1]);
-      }
+      if (tick && (fineSlices || r.value[2])) await tick(r.value[0], r.value[1]);
       r = g.next();
     }
     completed = true;
     return r.value;
   } finally {
     if (!completed) {
-      try { sourcePreparation.cancel?.(); } catch { /* preserve the original build failure */ }
       // Close private CPU continuations; this is not partial asset disposal.
       try { g.return?.(); } catch { /* preserve the original pacing failure */ }
     }
@@ -9335,7 +9316,6 @@ function* terrainBuildSteps(
   engineCtx: TerrainEngineContext,
   cfg: TerrainMapConfig | null,
   streamOpts: TerrainStreamOptions | null = null,
-  sourcePreparation: TerrainSourcePreparation | null = null,
 ): Generator<TerrainBuildProgress, THREE.Group, void> {
   const group = new THREE.Group();
   group.name = 'terrain';
@@ -9350,7 +9330,6 @@ function* terrainBuildSteps(
     (cfg && cfg.id) || 'verdant',
     heightField._mesaW || null,
     heightField._waterWetnessAt || null,
-    sourcePreparation,
     seaOpenings,
     cfg?.sky ?? null,
     heightField.getOutlandWaterAt ?? null,
@@ -9360,16 +9339,16 @@ function* terrainBuildSteps(
   let materialStep = materialSteps.next();
   try {
     while (!materialStep.done) {
-      yield [1, CHUNKS * CHUNKS + 2, false, materialStep.value || undefined];
+      yield [1, CHUNKS * CHUNKS + 2, false];
       materialStep = materialSteps.next();
     }
   } finally {
     if (!materialStep.done) {
-      const pending: Iterator<void | TerrainSourceCheckpoint, object, void> = materialSteps;
+      const pending: Iterator<void, object, void> = materialSteps;
       try { pending.return?.(); } catch { /* preserve the original pacing failure */ }
     }
   }
-  const { material: mat, textures: splatTextures, sourcedReady } = materialStep.value;
+  const { material: mat, textures: splatTextures } = materialStep.value;
   // ground lane: the two-formation bedrock's boundary at its share of the field's height span (S.formation)
   {
     const form = (cfg?.splat as { formation?: TerrainFormation } | undefined)?.formation;
@@ -9584,7 +9563,6 @@ function* terrainBuildSteps(
         });
         // ground albedo mean → meadow tint (round 29); rock albedo mean → rock and scree tints (round 35)
         // (the ring's stage is a hoisted generator: it reads the material's promise, not the narrowed step)
-        void sourcedReady?.then(() => refreshHorizonGroundTone(horizonMesh, splatTextures[0], splatTextures[4]));
       }
     }
   }
@@ -9806,7 +9784,5 @@ function* terrainBuildSteps(
   };
   group.userData.streamingStats = streamStats;
   streamStats.indexPool = terrainIndexPoolReceipt(terrainIndexPool);
-  group.userData.sourcedTexturesReady = mat.userData.sourcedTexturesReady;
-  group.userData.cancelSourcedTextures = sourcePreparation?.cancel;
   return group;
 }

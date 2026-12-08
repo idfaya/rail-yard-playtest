@@ -1,16 +1,15 @@
-// src/ui/mapThumbs.ts — GENERATED map art served from public/maps/.
-// Regenerate via: node tools/screenshot.mjs --width 3840 --height 2160 --dyn-scale 1 && node tools/map-thumbs.mjs
-// Empty string = no thumbnail yet; the picker falls back to a CSS gradient.
+import { yardMapArtUrl } from './yardMapArt.ts';
 
+// The playtest draws its own cover from the board. Other map metadata retains its published URLs.
 export const MAP_THUMBS = Object.freeze({
-  verdant: '/maps/thumbs/verdant.webp',
+  verdant: yardMapArtUrl(),
   desert: '/maps/thumbs/desert.webp',
   winter: '/maps/thumbs/winter.webp',
   urban: '/maps/thumbs/urban.webp',
   coastal: '/maps/thumbs/coastal.webp',
   autumn: '/maps/thumbs/autumn.webp',
   steppe: '/maps/thumbs/steppe.webp',
-  railyard: '/maps/thumbs/railyard.webp',
+  railyard: yardMapArtUrl(),
   frontier: '/maps/thumbs/frontier.webp',
   fjord: '/maps/thumbs/fjord.webp',
   delta: '/maps/thumbs/delta.webp',
@@ -39,14 +38,14 @@ export const MAP_THUMBS = Object.freeze({
 });
 
 export const MAP_HEROES = Object.freeze({
-  verdant: '/maps/verdant.webp',
+  verdant: yardMapArtUrl(),
   desert: '/maps/desert.webp',
   winter: '/maps/winter.webp',
   urban: '/maps/urban.webp',
   coastal: '/maps/coastal.webp',
   autumn: '/maps/autumn.webp',
   steppe: '/maps/steppe.webp',
-  railyard: '/maps/railyard.webp',
+  railyard: yardMapArtUrl(),
   frontier: '/maps/frontier.webp',
   fjord: '/maps/fjord.webp',
   delta: '/maps/delta.webp',
