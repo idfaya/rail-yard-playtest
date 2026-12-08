@@ -621,6 +621,8 @@ export function createSettings(opts: SettingsOptions): SettingsRuntime {
 
   // --- DOM ---------------------------------------------------------------------
   const root = el('div', 'cot-settings');
+  const tabs: SettingsTab[] = ['controls', 'gameplay', 'sound', 'graphics', 'accessibility'];
+  if (getSupportedLocales().length > 1) tabs.push('language');
   // the keys a kit control keeps (onPanelKey yields them to it) stop here, short of the game behind the panel
   root.addEventListener('keydown', (event) => { if (open) event.stopPropagation(); });
   root.innerHTML =
@@ -630,7 +632,7 @@ export function createSettings(opts: SettingsOptions): SettingsRuntime {
     `<button class="cot-set-close cot-c-btn cot-c-btn--36 cot-c-btn--icon cot-c-btn--ghost" type="button" aria-label="${t('settings.close.title')}">${uiIconSVG('close', 18)}</button></div>` +
     `<div class="cot-set-tabs" role="tablist" aria-label="${t('settings.title')}">` +
     // every tab is its category's glyph and its name (item 259; the 10-24 sweep took the controls tab's action count)
-    (['controls', 'gameplay', 'sound', 'graphics', 'accessibility', 'language'] as const).map((tab) => tabMarkup(tab, tab === 'controls')).join('') +
+    tabs.map((tab) => tabMarkup(tab, tab === 'controls')).join('') +
     `</div>` +
     // a binding conflict: the kit's warning notice with its two actions (its text is set when it shows)
     notice({ severity: 'warning', text: '', className: 'cot-set-conflict', actions: [
@@ -2072,14 +2074,13 @@ export function createSettings(opts: SettingsOptions): SettingsRuntime {
     input.resetBindings();
     bindingsMutated();
   });
-  const SETTINGS_TABS: readonly SettingsTab[] = ['controls', 'gameplay', 'sound', 'graphics', 'accessibility', 'language'];
   // the strip is a tab list: arrows, Home and End move between the tabs (the kit's roving keys press each, so the click
   // below switches)
   const tabStrip = root.querySelector<HTMLElement>('.cot-set-tabs');
   if (tabStrip) wireRovingKeys(tabStrip);
   for (const t of root.querySelectorAll<HTMLButtonElement>('.cot-set-tab')) {
     t.addEventListener('click', () => {
-      const tab = SETTINGS_TABS.find((id) => id === t.dataset.tab);
+      const tab = tabs.find((id) => id === t.dataset.tab);
       // click-perf-244: Accessibility was missing here, so its tab never opened; pressing the open tab rebuilt it.
       if (!tab || tab === activeTab) return;
       activeTab = tab;

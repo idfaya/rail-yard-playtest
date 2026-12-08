@@ -39,6 +39,7 @@ import {
 } from './localeRouting.ts';
 
 const STORAGE_KEY = 'cot.locale';
+const ENGLISH_ONLY = import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1';
 export type { SupportedLocale } from './localeRouting.ts';
 
 interface LocaleChangeDetail {
@@ -76,6 +77,7 @@ function readNavigatorLocale(): SupportedLocale | null {
 }
 
 function detectLocale(): SupportedLocale {
+  if (ENGLISH_ONLY) return FALLBACK_LOCALE;
   if (typeof window !== 'undefined') {
     const routeLocale = resolveLocalePath(window.location?.pathname || '/').locale;
     if (routeLocale) return routeLocale;
@@ -89,7 +91,7 @@ function ensureInitialised(): void {
   currentLocale = detectLocale();
   // An explicit locale route is also an explicit user preference. Persist it
   // so later navigation from a copied `/cn/...` URL stays Chinese.
-  if (typeof window !== 'undefined' && resolveLocalePath(window.location?.pathname || '/').locale) {
+  if (ENGLISH_ONLY || (typeof window !== 'undefined' && resolveLocalePath(window.location?.pathname || '/').locale)) {
     persist(currentLocale);
   }
   // CSS variables must mirror the resolved locale on first boot; subsequent
@@ -130,6 +132,7 @@ export function getLocale(): SupportedLocale {
  */
 export function setLocale(locale: SupportedLocale): Promise<void> {
   ensureInitialised();
+  if (ENGLISH_ONLY) return Promise.resolve();
   const previous = currentLocale;
   currentLocale = locale;
   persist(locale);
@@ -167,7 +170,7 @@ export function onLocaleChange(handler: (detail: LocaleChangeDetail) => void): (
 }
 
 export function getSupportedLocales(): readonly SupportedLocale[] {
-  return SUPPORTED_LOCALES;
+  return ENGLISH_ONLY ? [FALLBACK_LOCALE] : SUPPORTED_LOCALES;
 }
 
 /**

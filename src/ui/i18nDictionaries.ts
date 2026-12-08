@@ -34,10 +34,12 @@ import { importCatalogChunk } from './i18nChunkImport.ts';
 export type CatalogLocale = 'en-US' | 'zh-CN';
 type Dictionary = Readonly<Record<string, string>>;
 
-const FULL_CATALOGS: Readonly<Record<CatalogLocale, () => Promise<{ default: Dictionary }>>> = {
-  'en-US': () => import('./i18nCatalogEnUS.ts'),
-  'zh-CN': () => import('./i18nCatalogZhCN.ts'),
-};
+function loadFullCatalog(locale: CatalogLocale): Promise<{ default: Dictionary }> {
+  if (import.meta.env?.VITE_BRICK_YARD_PREVIEW !== '1' && locale === 'zh-CN') {
+    return import('./i18nCatalogZhCN.ts');
+  }
+  return import('./i18nCatalogEnUS.ts');
+}
 
 const loaded: Partial<Record<CatalogLocale, Dictionary>> = {};
 const pending: Partial<Record<CatalogLocale, Promise<void>>> = {};
@@ -105,7 +107,7 @@ export function localeDictionary(locale: CatalogLocale): Dictionary | undefined 
 export function loadLocaleDictionary(locale: CatalogLocale): Promise<void> {
   if (loaded[locale]) return Promise.resolve();
   const url = pageCatalogUrl(locale);
-  return pending[locale] ??= (url ? importCatalogChunk(url) : FULL_CATALOGS[locale]())
+  return pending[locale] ??= (url ? importCatalogChunk(url) : loadFullCatalog(locale))
     .then((module) => {
       loaded[locale] = module.default;
       // (a locale switched to in place after a lazy module loaded takes the page's lazy chunk too; English for those

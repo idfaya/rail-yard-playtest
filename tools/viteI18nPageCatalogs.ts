@@ -168,28 +168,30 @@ export function nameCatalogChunks(
 const chunks = (bundle: OutputBundle): OutputChunk[] =>
   Object.values(bundle).filter((output): output is OutputChunk => output.type === 'chunk');
 
+function catalogChunkFile(all: OutputChunk[], catalog: string, locale: CatalogLocale, lazy = false): string {
+  const chunk = catalog === FULL_CATALOG
+    ? all.find((output) => output.moduleIds.some((id) => id.split('?', 1)[0]!.endsWith(`/${CATALOG_FILES[locale]}`)))
+    : all.find((output) => output.facadeModuleId === `${VIRTUAL_PREFIX}${catalog}${lazy ? '~lazy' : ''}.${locale}`);
+  if (!chunk) {
+    throw new Error(`cot-i18n-page-catalogs: the ${catalog}${lazy ? ' lazy' : ''} ${locale} catalog chunk is missing from the bundle`);
+  }
+  if (catalog === FULL_CATALOG) {
+    // The runtime must import the full catalog by its emitted name: an unrewritten specifier would request a file
+    // that does not exist.
+    const name = chunk.fileName.split('/').pop() ?? chunk.fileName;
+    const loaders = all.filter((output) => output.dynamicImports.includes(chunk.fileName));
+    if (!loaders.length || loaders.some((output) => !output.code.includes(name))) {
+      throw new Error(`cot-i18n-page-catalogs: no chunk imports ${chunk.fileName} by its emitted name`);
+    }
+  }
+  return '/' + chunk.fileName;
+}
+
 /** Each locale's built chunk of a catalog: the emitted subsets (or the lazy ones), or the game's full catalogs. */
 export function catalogChunkFiles(bundle: OutputBundle, catalog: string, lazy = false): Record<CatalogLocale, string> {
   const all = chunks(bundle);
   const files = {} as Record<CatalogLocale, string>;
-  for (const locale of LOCALES) {
-    const chunk = catalog === FULL_CATALOG
-      ? all.find((output) => output.moduleIds.some((id) => id.split('?', 1)[0]!.endsWith(`/${CATALOG_FILES[locale]}`)))
-      : all.find((output) => output.facadeModuleId === `${VIRTUAL_PREFIX}${catalog}${lazy ? '~lazy' : ''}.${locale}`);
-    if (!chunk) {
-      throw new Error(`cot-i18n-page-catalogs: the ${catalog}${lazy ? ' lazy' : ''} ${locale} catalog chunk is missing from the bundle`);
-    }
-    if (catalog === FULL_CATALOG) {
-      // The runtime must import the full catalog by its emitted name: an unrewritten specifier would request a file
-      // that does not exist.
-      const name = chunk.fileName.split('/').pop() ?? chunk.fileName;
-      const loaders = all.filter((output) => output.dynamicImports.includes(chunk.fileName));
-      if (!loaders.length || loaders.some((output) => !output.code.includes(name))) {
-        throw new Error(`cot-i18n-page-catalogs: no chunk imports ${chunk.fileName} by its emitted name`);
-      }
-    }
-    files[locale] = `/${chunk.fileName}`;
-  }
+  for (const locale of LOCALES) files[locale] = catalogChunkFile(all, catalog, locale, lazy);
   return files;
 }
 
@@ -342,6 +344,10 @@ export function i18nPageCatalogs(): Plugin & { api: { gameCatalogKeys(): readonl
           return nameCatalogChunks(html, {
             'en-US': pageCatalogModuleUrl(catalog, 'en-US'), 'zh-CN': pageCatalogModuleUrl(catalog, 'zh-CN'),
           });
+        }
+        if (catalog === FULL_CATALOG && process.env.VITE_BRICK_YARD_PREVIEW === '1') {
+          const english = catalogChunkFile(chunks(ctx.bundle ?? {}), catalog, 'en-US');
+          return insertModulePreload(html, english);
         }
         const lazy = catalog !== FULL_CATALOG && !!scanned().catalogs[catalog]?.lazyKeys.length;
         const files = catalogChunkFiles(ctx.bundle ?? {}, catalog);

@@ -608,6 +608,7 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
   }));
   const technicalViews = garageTechnicalViews();
   const technicalViewById = new Map(technicalViews.map((view) => [view.id, view]));
+  const showLocaleSwitcher = import.meta.env?.VITE_BRICK_YARD_PREVIEW !== '1';
   const currentLocale = getLocale();
   const nextLocale = currentLocale === 'zh-CN' ? 'en-US' : 'zh-CN';
   const localeSwitchLabel = t(nextLocale === 'zh-CN'
@@ -642,7 +643,7 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
     `${uiIconSVG('manual', 16, 'currentColor', 'nvi nvi-product')}<span class="nav-label">${t('garage.nav.docs')}</span>${keycap('F1')}</button>` +
     `</nav></div>` +
     `<nav class="cot-nav cot-header-nav" aria-label="${t('garage.nav.menu')}">` +
-    `<div class="cot-locale-credit-wrap cot-nav-desktop">` +
+    (showLocaleSwitcher ? `<div class="cot-locale-credit-wrap cot-nav-desktop">` +
     `<button class="nv cot-locale-switcher" data-nav="locale" type="button" ` +
     `aria-label="${localeSwitchLabel}">` +
     `${uiIconSVG('globe', 15, 'currentColor', 'nvi')}` +
@@ -652,7 +653,7 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
     `<a class="cot-locale-credit" href="https://generaltranslation.com/" target="_blank" rel="noreferrer" ` +
     `aria-label="${t('publicNav.language.creditEyebrow')} ${t('publicNav.language.creditName')}">` +
     `<span><small>${t('publicNav.language.creditEyebrow')}</small>` +
-    `<strong>${t('publicNav.language.creditName')}</strong></span></a></div>` +
+    `<strong>${t('publicNav.language.creditName')}</strong></span></a></div>` : '') +
     `<a class="nv cot-github" data-nav="github" href="https://github.com/Kevin-Liu-01/Claude-of-Tanks" ` +
     `target="_blank" rel="noopener noreferrer" aria-label="${t('garage.nav.githubAria')}">` +
     `${uiIconSVG('github', 15, 'currentColor', 'nvi')}` +
@@ -680,9 +681,9 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
     `<button type="button" data-mobile-nav="docs">` +
     `${uiIconSVG('manual', 20)}<span class="cot-mobile-nav-copy">` +
     `<strong>${t('garage.nav.docs')}</strong></span></button>` +
-    `<button type="button" data-mobile-nav="locale" aria-label="${localeSwitchLabel}">` +
+    (showLocaleSwitcher ? `<button type="button" data-mobile-nav="locale" aria-label="${localeSwitchLabel}">` +
     `${uiIconSVG('globe', 20, 'currentColor')}<span class="cot-mobile-nav-copy">` +
-    `<strong>${t('settings.language.title')}</strong><small>EN / 中文</small></span></button>` +
+    `<strong>${t('settings.language.title')}</strong><small>EN / 中文</small></span></button>` : '') +
     `<button type="button" data-mobile-nav="record">` +
     `${uiIconSVG('record', 20, 'currentColor')}<span class="cot-mobile-nav-copy">` +
     `<strong>${t('garage.nav.record')}</strong></span></button>` +
@@ -4623,7 +4624,9 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
     else if (tab === 'record') recordTrigger.click();
     else if (tab === 'more') mobileNavTrigger.click();
   });
-  requiredElement<HTMLElement>(root, '[data-nav="locale"]').addEventListener('click', switchLocale);
+  if (showLocaleSwitcher) {
+    requiredElement<HTMLElement>(root, '[data-nav="locale"]').addEventListener('click', switchLocale);
+  }
   requiredElement<HTMLElement>(root, '[data-nav="home"]').addEventListener('click', openHome);
   requiredElement<HTMLElement>(root, '[data-nav="deploy"]').addEventListener('click', () => { emit('ui:click', {}); openBattleMenu(); });
   requiredElement<HTMLElement>(root, '[data-lt-anatomy]').addEventListener('click', () => { emit('ui:click', {}); openSelectedInGallery('armor'); });
@@ -4705,7 +4708,7 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
       else if (destination === 'gallery') openSelectedInGallery();
       else if (destination === 'techTree') void openTechTree(mobileNavTrigger);
       else if (destination === 'docs') openDocs();
-      else if (destination === 'locale') switchLocale();
+      else if (showLocaleSwitcher && destination === 'locale') switchLocale();
       else if (destination === 'record') {
         emit('ui:click', {});
         openServiceRecord();

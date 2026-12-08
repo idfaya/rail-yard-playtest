@@ -71,7 +71,8 @@ export function i18nStudioCatalog(options: StudioCatalogOptions = {}): Plugin {
       if (!specifier) return null;
       const [, slice, locale] = specifier;
       if (locale !== 'en-US' && locale !== 'zh-CN') this.error(`cot-i18n-studio-catalog: no ${slice} catalog for the locale "${locale}"`);
-      return `\0cot-i18n-${slice}/i18n.${slice}.${locale}.js`;
+      const catalogLocale = process.env.VITE_BRICK_YARD_PREVIEW === '1' ? 'en-US' : locale;
+      return `\0cot-i18n-${slice}/i18n.${slice}.${catalogLocale}.js`;
     },
     load(id) {
       const slice = VIRTUAL_ID.exec(id);
