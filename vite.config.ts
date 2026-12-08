@@ -252,7 +252,6 @@ export default defineConfig({
     // workers are single self-contained files. The riding-parts and decor workers (UI-LOCKDOWN E) run the profile kit
     // and the decoration the page has already loaded by the time they start.
     ...sharedWorkerChunks({ workers: {
-      'src/world/wreckBakeWorker.ts': {},
       'src/game/garageWorkshopGeometryWorker.ts': { privateCopies: ['src/vehicles/profileBuilderAdapter.ts'] },
       'src/vehicles/ridingPartsWorker.ts': {},
       'src/vehicles/decorPlanWorker.ts': {},

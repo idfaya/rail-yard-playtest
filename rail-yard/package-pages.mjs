@@ -46,7 +46,7 @@ for (const name of brand) await copyPublic(`brand/${name}`);
 // Railyard's terrain palette and the Verdant startup fallback.
 for (const set of ['Grass004', 'Ground071', 'PavingStones046', 'Rock058']) {
   for (const layer of ['AmbientOcclusion', 'Color', 'NormalGL', 'Roughness']) {
-    await copyPublic(`textures/terrain/${set}_1K-JPG_${layer}.jpg`);
+    await copyPublic(`textures/terrain/${set}_1K-JPG_${layer}.webp`);
   }
 }
 

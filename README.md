@@ -20,3 +20,5 @@ Open the preview server's `/rail-yard-playtest/` path. Build output is in `dist/
 The source lives on `source`. GitHub Pages serves the contents of `dist/` from `main`. Publish the build output to the root of `main` to update the existing URL. The preview assembles its runtime entirely from this repository and the dependencies pinned in `package-lock.json`.
 
 See [NOTICE](NOTICE.md), [the license policy](LICENSE-POLICY.md), and [third-party attribution](docs/ATTRIBUTION.md).
+
+The playtest stores compressed runtime textures and audio directly. Terrain color and normal maps stay at 1024 px. Roughness and ambient-occlusion maps use 512 px. Sound banks keep up to two variants and only the weapon and engine families present in this battle.

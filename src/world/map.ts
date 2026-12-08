@@ -35,13 +35,9 @@ import {
 import type { OutlandTreeSpec, TreeObstacle } from './vegetation.ts';
 import { bindHorizonForestImpostors } from './horizonForestImpostors.ts';
 import type { HorizonPanoramaHandle } from './horizonPanorama.ts';
-import {
-  createProps,
-  createPropsAsync,
-  plannedKitRenderPaints,
-  plannedSurfacePaints,
-  preloadPropModels,
-} from './props.ts';
+import type { createProps } from './props.ts';
+import { borderArchitectureIdOf } from './borderFarmsteads.ts';
+import { loadRegionalArchitectures } from './maps/regional/index.ts';
 import { createGroundLitter, groundLitterProfile, type GroundLitter, type GroundLitterConfig } from './groundLitter.ts';
 import type { CrushableRecord } from './props.ts';
 import { createGroundCoverClearance } from './groundCoverClearance.ts';
@@ -62,9 +58,6 @@ import { bindHinterlandTreeImpostors } from './hinterland/trees.ts';
 import { HINTERLAND_DEPTH_MARGIN_M } from './hinterland/project.ts';
 import { supplyHorizonRing, withdrawHorizonRing } from './horizonRingHook.ts';
 import { worldBuildConfig, type BuildMapConfig } from './worldBuildConfig.ts';
-import { loadMapKits } from './worldKits.ts';
-import { startPlannedWreckBakes } from './wreckBakePrefetch.ts';
-import { startSurfacePaints } from './surfacePaintPrefetch.ts';
 import { splitMinimapWater } from './minimapWaterPatches.ts';
 import { buildVisibleWaterRaster, type VisibleWaterRaster } from './visibleWater.ts';
 import {
@@ -419,7 +412,7 @@ export function createMap(
   const heightField = createHeightField(seed, config);
   const terrain = requireTerrainRoot(buildTerrainMeshes(heightField, engineCtx, config));
   const vegetation = createVegetation(heightField, engineCtx, 2001, config);
-  const props = config.brickYard ? createEmptyProps() : createProps(heightField, engineCtx, 2002, config, vegetation);
+  const props = createEmptyProps();
   return assembleWorld(engineCtx, config, heightField, terrain, vegetation, props);
 }
 
@@ -444,11 +437,6 @@ export async function createMapAsync(
 ): Promise<WorldRuntime> {
   const engineCtx = engineContext as EngineContext;
   const config: BuildMapConfig = worldBuildConfig(mapId, terrainVariant);
-  // Transfer/decompress the exact authored sandbag and utility-pole streams
-  // while terrain and vegetation occupy the main thread. Previously their
-  // 1.2 MB numeric JSON lived inside the map JavaScript chunk and had to be
-  // parsed before even the height field could start.
-  const propModelsReady = config.brickYard ? Promise.resolve() : preloadPropModels();
   // (the 228 entry diet) the land mask of a sky that draws the Earth (the Moon's) loads with its world, beside the
   // terrain, instead of with the game's entry chunk; awaited before the world exists (earthLandAccess.ts)
   // (229) a failed fetch of the mask's chunk no longer fails the world: the sky binds its one-texel placeholder and asks
@@ -458,19 +446,12 @@ export async function createMapAsync(
       console.warn('[world] the Earth\'s land mask did not load; the sky keeps its placeholder', error);
     })
     : null;
-  // (2026-10-15, the perf lane) and the map's own kits — its architecture styles and set-piece builders — beside the
-  // terrain and the vegetation, which read none of them (loadMapKits; awaited before the props build)
-  const kitsReady = loadMapKits(config);
-  kitsReady.catch(() => { /* awaited before the props build, which reports it */ });
+  // The horizon's farmsteads still use the region's architecture.
+  const architecture = config.props?.architecture;
+  const regionalStylesReady = loadRegionalArchitectures([architecture, borderArchitectureIdOf(config.id, architecture)]);
+  regionalStylesReady.catch(() => { /* awaited before assembling the world */ });
   const terrainConfig: TerrainMapConfig = config;
   const terrainSources = prepareSourcedTerrain(config.id, terrainConfig.splat || {}, { worker: true });
-  // (the time-to-battle lane, 2026-10-07) the map's planned wreck bakes start in their own worker now, beside the
-  // terrain and the vegetation, instead of one by one inside the props build (wreckBakePrefetch.ts)
-  const wreckPrefetch = seed === 1337 && !config.brickYard ? startPlannedWreckBakes(mapId, terrainVariant) : null;
-  // (and the props build's fixed-input prints — the straw's, the dry-stone walls' — in the surface paint worker)
-  const surfacePrefetch = config.brickYard || typeof Worker === 'undefined' ? null : startSurfacePaints(plannedSurfacePaints(config));
-  // (battle-spikes-253) and its architecture kit's render prints once the kits have loaded (the style resolves only then)
-  if (surfacePrefetch) void kitsReady.then(() => surfacePrefetch.add(plannedKitRenderPaints(config))).catch(() => {});
   // (and the horizon ring's geometry pipeline in its own worker, supplied to the terrain build through the ring's hook and
   // taken after its chunks; a rematch on the same map takes the kept ring instead — horizonRingPrefetch.ts)
   // (the horizons stream, 2026-10-13, HL-3) a migrated map builds the Hinterland in its worker instead of the ring: its
@@ -522,24 +503,8 @@ export async function createMapAsync(
       sub('Planting vegetation', 0.58, 0.82), fineSlices);
     submitPrograms(vegetation.group);
     await step('Placing structures', 0.82);
-    const kitsAwaitStart = performance.now();
-    await kitsReady;
-    const propModelsAwaitStart = performance.now();
-    await propModelsReady;
-    const propModelsAwaitEnd = performance.now();
-    const props = config.brickYard ? createEmptyProps() : await createPropsAsync(heightField, engineCtx, 2002, config,
-      sub('Placing structures', 0.82, 0.96), fineSlices, vegetation, wreckPrefetch, surfacePrefetch);
-    if (props._buildDetail) {
-      const elapsedMs = propModelsAwaitEnd - propModelsAwaitStart;
-      // Time at the consumer's await, not the overlapped archive transfer's
-      // duration or CPU cost. All timestamps use the page performance clock.
-      props._buildDetail.propModelsAwait = { count: 1, totalMs: elapsedMs, maxMs: elapsedMs,
-        startMs: propModelsAwaitStart, endMs: propModelsAwaitEnd };
-      // (and the map's kits, loaded beside the terrain: the time left to wait for them at the same consumer)
-      const kitsMs = propModelsAwaitStart - kitsAwaitStart;
-      (props._buildDetail as typeof props._buildDetail & { kitsAwait?: typeof props._buildDetail.propModelsAwait }).kitsAwait = {
-        count: 1, totalMs: kitsMs, maxMs: kitsMs, startMs: kitsAwaitStart, endMs: propModelsAwaitStart };
-    }
+    await regionalStylesReady;
+    const props = createEmptyProps();
     submitPrograms(props.group);
     await step('Sealing the battlefield', 0.96);
     // (the time-to-battle lane, 2026-10-08) the horizon ring last: the worker started with this build has had the whole
@@ -559,9 +524,6 @@ export async function createMapAsync(
     completed = true;
     return world;
   } finally {
-    // the planned wreck bakes nobody took (a cancelled build, a request the plan did not hold) and their worker go
-    wreckPrefetch?.dispose();
-    surfacePrefetch?.dispose();
     if (ringSource) { withdrawHorizonRing(ringSource); ringSource.dispose(); }
     // (the Hinterland's worker may still be answering when the build ends: its land attaches when it does; only a build
     // that failed or was cancelled stops it)

@@ -76,13 +76,16 @@ function isTint(value: BuildingTint): value is Tint {
 const TT = '/textures/terrain';
 const TB = '/textures/buildings';
 
-// ambientCG 1K JPG naming
-const acg = (dir: string, base: string): SourceTextureSet => ({
-  color: `${dir}/${base}_1K-JPG_Color.jpg`,
-  normal: `${dir}/${base}_1K-JPG_NormalGL.jpg`,
-  rough: `${dir}/${base}_1K-JPG_Roughness.jpg`,
-  ao: `${dir}/${base}_1K-JPG_AmbientOcclusion.jpg`,
-});
+// The playtest's terrain textures use WebP. Building asset names keep their source format.
+const acg = (dir: string, base: string): SourceTextureSet => {
+  const extension = dir === TT ? 'webp' : 'jpg';
+  return {
+    color: `${dir}/${base}_1K-JPG_Color.${extension}`,
+    normal: `${dir}/${base}_1K-JPG_NormalGL.${extension}`,
+    rough: `${dir}/${base}_1K-JPG_Roughness.${extension}`,
+    ao: `${dir}/${base}_1K-JPG_AmbientOcclusion.${extension}`,
+  };
+};
 // Poly Haven 1K JPG naming
 const ph = (dir: string, base: string): SourceTextureSet => ({
   color: `${dir}/${base}_diff_1k.jpg`,

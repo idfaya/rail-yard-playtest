@@ -118,12 +118,12 @@ export function mulberry32(a: number): Rng {return function(){a|=0;a=a+0x6D2B79F
 
 const POOL_SIZES = { smoke: 2048, fire: 1024, billow: 256, psmoke: 384, screen: 768, dust: 1024, sparks: 512, debris: 256, flash: 128, jet: 64 };
 const PARTICLE_TEXTURE_ASSETS = Object.freeze({
-  smoke: '/fx/particles-smoke.png',
-  fire: '/fx/particles-fire.png',
-  prop: '/fx/particles-prop.png',
-  dust: '/fx/particles-dust.png',
-  flash: '/fx/particles-flash.png',
-  jet: '/fx/particles-jet.png',
+  smoke: '/fx/particles-smoke.webp',
+  fire: '/fx/particles-fire.webp',
+  prop: '/fx/particles-prop.webp',
+  dust: '/fx/particles-dust.webp',
+  flash: '/fx/particles-flash.webp',
+  jet: '/fx/particles-jet.webp',
 });
 
 // ---------------------------------------------------------------------------
