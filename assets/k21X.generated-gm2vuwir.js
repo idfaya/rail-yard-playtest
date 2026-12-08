@@ -1,1 +1,0 @@
-var e=Object.freeze({k21:{v:.025,o:[-1.533,.357,-3.61875],t:[0,1.764,-.495],g:[0,2.10258,.27]}});export{e as INTERIOR_FILLS};

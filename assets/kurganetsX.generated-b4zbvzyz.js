@@ -1,1 +1,0 @@
-var e=Object.freeze({kurganets25:{v:.025,o:[-1.767,.4065,-3.27774],t:[0,1.989,-1.143],g:[-.0036,2.6253,-.612],hull:`EAAhAPoAFAAhAPoAeAAhAPoAfAAhAPoA`}});export{e as INTERIOR_FILLS};

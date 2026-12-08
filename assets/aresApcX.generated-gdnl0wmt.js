@@ -1,1 +1,0 @@
-var e=Object.freeze({ares_apc:{v:.025,o:[-1.8345,.312,-3.3204],t:[-.34515,2.02518,.45243],g:[-.38385,2.7702,.3573],hull:`NABBAKEANABBAKEAMQBBAKcAMQBBAKcAKQA+AKgALAA+AKgA`,turret:`MgBIAJsAMgBIAJwA`}});export{e as INTERIOR_FILLS};

@@ -1,0 +1,1 @@
+function e(e,t,n){let r=n|0,i=0;e(()=>{let e=t();return i++<2&&(r=Math.imul(r^Math.floor(e*4294967296),2654435761)),e}).dispose();let a=r|0;return()=>{a=a+1831565813|0;let e=Math.imul(a^a>>>15,1|a);return e=e+Math.imul(e^e>>>7,61|e)^e,((e^e>>>14)>>>0)/4294967296}}export{e as t};

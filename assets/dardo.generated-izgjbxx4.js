@@ -1,1 +1,0 @@
-var e=Object.freeze({dardo:{v:.025,o:[-1.6415,.028234,-3.459],t:[0,1.72,-.3],g:[0,2.12,.65],hull:`DAAmAAsAGAAmAAsAagAmAAsAdwAmAAsAEwAnAAsAFQAuAAsAbQAnAAsAbwAuAAsAEQA7AOkAEgA7AOkAcQA7AOkAcQA7AOkA`}});export{e as INTERIOR_FILLS};

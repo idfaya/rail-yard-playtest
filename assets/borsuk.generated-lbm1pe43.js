@@ -1,1 +1,0 @@
-var e=Object.freeze({borsuk:{v:.025,o:[-1.62075,.303,-3.5121],t:[0,1.818,-.558],g:[0,2.286,.495],hull:`EgAdABEAEwAdABIAFwAdABEAGQAdABIAZwAdABEAaQAdABIAbQAdABEAbwAdABIAFwAeABEAGAAeABIAaAAeABEAaQAeABIAbQAeABEAbQAeABIA`,turret:`awBJAIgAawBJAIgA`}});export{e as INTERIOR_FILLS};

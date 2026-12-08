@@ -1,1 +1,0 @@
-var e=Object.freeze({lrmv_lynx:{v:.025,o:[-1.7031,.021727,-3.612],t:[0,2.061,-.135],g:[-.010476,2.343024,.63]}});export{e as INTERIOR_FILLS};

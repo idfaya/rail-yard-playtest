@@ -1,1 +1,0 @@
-function e(e,t){return t?e*.5:Math.min(1.5,e*.2)}export{e as t};
