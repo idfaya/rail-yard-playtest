@@ -163,11 +163,11 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
   }
 
   const asphalt = bakeAsphalt();
-  pool('tile-asphalt', paving, addSurface(asphalt, .035), block, false);
+  pool('tile-asphalt', paving, addSurface(asphalt, .007), block, false);
   pool('tile-water', water, material({ color: 0x173b4b, roughness: .24, metalness: .28 }), block, false);
   pool('tile-ice', ice, material({ color: 0x617f88, roughness: .28, metalness: .16 }), block, false);
   pool('tile-brush', hedges, material({ color: 0x405537, roughness: 1 }), brush, false);
-  const cap = material({ map: asphalt.albedo, bumpMap: asphalt.properties, bumpScale: .035,
+  const cap = material({ map: asphalt.albedo, bumpMap: asphalt.properties, bumpScale: .007,
     color: 0xaba39a, roughnessMap: asphalt.properties, roughness: 1 });
   for (const [name, pieces, h] of [['tile-brick', stone, SECTION_M], ['tile-base-brick', lowStone, LOW_WALL_M]] as const) {
     const brick = addSurface(bakeMasonry(q, h), .069);
@@ -200,7 +200,7 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
   textures.push(apronMap);
   const apronGeo = new THREE.PlaneGeometry(apronSizeM, apronSizeM);
   geo.push(apronGeo);
-  const apron = new THREE.Mesh(apronGeo, material({ map: apronMap, color: 0x737475, roughness: .98 }));
+  const apron = new THREE.Mesh(apronGeo, material({ map: apronMap, color: 0x8a8a8a, roughness: .98 }));
   apron.name = 'tile-yard-ground-apron';
   apron.rotation.x = -Math.PI / 2;
   apron.position.y = -.55;

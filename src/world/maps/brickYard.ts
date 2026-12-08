@@ -11,7 +11,11 @@ export const brickYardConfig = {
   blurb: 'Defend the base through a grid of breakable brick lanes.',
   // A light deck keeps the sun and the red brick readable, with clear air across the playfield.
   clouds: { ...railyard.clouds, coverage: 0.32 },
-  sky: { ...railyard.sky, fogDensity: 0, cloudOpacity: 0.76, cloudOpacity2: 0.35 },
+  sky: {
+    ...railyard.sky, fogDensity: 0, cloudOpacity: 0.76, cloudOpacity2: 0.35,
+    // Keep the mobile sky's ambient fill neutral on the asphalt and brick.
+    shadeHex: 0xbfbdb8,
+  },
   terrain: {
     ...railyard.terrain,
     hillScale: 0, microScale: 0,

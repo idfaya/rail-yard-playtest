@@ -119,12 +119,12 @@ export function bakeAsphalt(): SurfaceMaps {
     const wear = smooth(0.55, 0.92, aggregate) * (0.7 + 0.31 * grit);
     const fracture = Math.abs(grain(u, v, 20, 18, 1969) - 0.47 + 0.084 * (traffic - 0.5));
     const cracks = (1 - smooth(0.006, 0.016, fracture)) * smooth(0.56, 0.83, patches);
-    const tone = 70 + (aggregate - 0.5) * 16 + grit * 7 + wear * 20 + dust * 22 - cracks * 23;
-    out.r = tone + dust * 6;
-    out.g = tone + 1 + dust * 3;
-    out.b = tone + 3 - dust * 2;
-    out.height = 0.37 + aggregate * 0.22 + grit * 0.08 + wear * 0.115 - cracks * 0.09;
-    out.roughness = 0.79 + dust * 0.10 + grit * 0.068 - wear * 0.045;
+    const tone = 83 + (aggregate - 0.5) * 10 + grit * 5 + wear * 9 + dust * 16 - cracks * 17;
+    out.r = tone + 1 + dust * 3;
+    out.g = tone + dust * 2;
+    out.b = tone - 1;
+    out.height = 0.43 + aggregate * 0.12 + grit * 0.045 + wear * 0.055 - cracks * 0.09;
+    out.roughness = 0.93 + dust * 0.03 + grit * 0.025;
     out.metalness = 0;
   });
 }
