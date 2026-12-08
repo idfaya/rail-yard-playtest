@@ -1,1 +1,0 @@
-export{n as T72BU_X_PROFILES}from"./t72buX-g5bdok0y.js";

@@ -1,1 +1,0 @@
-export{t as battleNotices}from"./battleNotices-fss6yonj.js";

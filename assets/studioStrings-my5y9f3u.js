@@ -1,1 +1,0 @@
-import{t as e}from"./preload-helper-lr9qjrqr.js";import{t}from"./i18nSlices-ma7gcedt.js";var n=t({"en-US":()=>e(()=>import(`./i18n.studio.en-US-itdxhqky.js`),[]),"zh-CN":()=>e(()=>import(`./i18n.studio.zh-CN-m598drdv.js`),[])});export{n as ensureStudioStrings};
