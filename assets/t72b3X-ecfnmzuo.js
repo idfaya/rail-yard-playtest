@@ -1,0 +1,1 @@
+export{t as T72B3_X_PROFILES}from"./t72b3X-bplnynmt.js";

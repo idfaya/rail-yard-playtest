@@ -1,0 +1,1 @@
+export{t as AMX30_X_PROFILES}from"./amx30X-cl79dg77.js";

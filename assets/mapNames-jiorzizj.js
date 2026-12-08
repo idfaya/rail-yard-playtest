@@ -1,0 +1,1 @@
+import{C as e}from"./i18n-lvq4i8iv.js";import{r as t}from"./mapIds-epzufou5.js";function n(n){return n===`random`?e(`map.random`):t(n)?e(`map.${n}`):e(`map.verdant`)}export{n as t};
