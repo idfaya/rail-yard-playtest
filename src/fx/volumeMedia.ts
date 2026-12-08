@@ -56,10 +56,10 @@ interface VolumeAtlasLayout {
 }
 
 export const VOLUME_ATLAS: VolumeAtlasLayout = Object.freeze({
-  columns: 4,
+  columns: 8,
   rowsPerBand: 4,
-  frames: 16,
-  tile: 64,
+  frames: 32,
+  tile: 96,
   media: Object.freeze({
     billow: Object.freeze({ firstBand: 0, variants: 1, gamma: 1.5 }),
     burst: Object.freeze({ firstBand: 1, variants: 1, gamma: 1.8 }),

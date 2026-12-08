@@ -21,4 +21,4 @@ The source lives on `source`. GitHub Pages serves the contents of `dist/` from `
 
 See [NOTICE](NOTICE.md), [the license policy](LICENSE-POLICY.md), and [third-party attribution](docs/ATTRIBUTION.md).
 
-The browser synthesizes the terrain, volume and particle atlases, loader art, tactical plates, tank icons, and combat sounds. Crew radio uses generated tones and localized captions. Typography uses system fonts. The versioned build checks that its bundle contains only JavaScript and CSS alongside HTML and the generated web manifest.
+The browser synthesizes the terrain, volume and particle atlases, loader art, tactical plates, tank icons, and combat sounds. Crew radio uses an installed local voice when the browser exposes one. Generated radio tones and localized captions cover systems without a local voice. Typography uses system fonts. The versioned build checks that its bundle contains only JavaScript and CSS alongside HTML and the generated web manifest.

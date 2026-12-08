@@ -9,7 +9,9 @@ export const brickYardConfig = {
   ...railyard,
   name: 'Brick Assembly Yard',
   blurb: 'Defend the base through a grid of breakable brick lanes.',
-  sky: { ...railyard.sky, fogDensity: 0, cloudOpacity: 0, cloudOpacity2: 0 },
+  // A light deck keeps the sun and the red brick readable, with clear air across the playfield.
+  clouds: { ...railyard.clouds, coverage: 0.32 },
+  sky: { ...railyard.sky, fogDensity: 0, cloudOpacity: 0.76, cloudOpacity2: 0.35 },
   terrain: {
     ...railyard.terrain,
     hillScale: 0, microScale: 0,

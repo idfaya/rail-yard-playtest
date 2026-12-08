@@ -228,14 +228,24 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
     lay(YARD_BOARD_HALF_M + .22, 0, -.55, .43, .54, size),
   ];
   pool('tile-board-rim', rim, cap, block);
-  const voidGeo = new THREE.SphereGeometry(330, 12, 8);
-  const voidMaterial = new THREE.MeshBasicMaterial({ color: 0x050609, side: THREE.BackSide, fog: false, toneMapped: false });
-  geo.push(voidGeo);
-  mats.push(voidMaterial);
-  const backdrop = new THREE.Mesh(voidGeo, voidMaterial);
-  backdrop.name = 'tile-black-backdrop';
-  backdrop.renderOrder = -10;
-  root.add(backdrop);
+
+  // The chase camera can sit outside the board at spawn. Continue the ground
+  // under the rim so the sky is only visible above the horizon.
+  const apronSizeM = 1400;
+  const apronMap = asphalt.clone();
+  apronMap.wrapS = apronMap.wrapT = THREE.RepeatWrapping;
+  apronMap.repeat.setScalar(apronSizeM / YARD_CELL_M);
+  apronMap.needsUpdate = true;
+  textures.push(apronMap);
+  const apronGeo = new THREE.PlaneGeometry(apronSizeM, apronSizeM);
+  geo.push(apronGeo);
+  const apron = new THREE.Mesh(apronGeo, material({ map: apronMap, color: 0x62666b, roughness: 1 }));
+  apron.name = 'tile-yard-ground-apron';
+  apron.rotation.x = -Math.PI / 2;
+  apron.position.y = -.55;
+  apron.receiveShadow = true;
+  root.add(apron);
+
 
   return {
     root, obstacles, colliders, concealers,

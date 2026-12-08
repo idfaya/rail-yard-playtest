@@ -70,6 +70,8 @@ interface CrewRadioOptions {
   random: () => number;
   /** The crew pack before the battle picks one (the engine sets the nation's at once). */
   initialLanguage?: string;
+  speakLocally?(lineId: string, take: number | null, language: string, delayS: number): boolean;
+  stopLocalSpeech?(): void;
   /** Every transmission the net keys: its line, the take spoken, the crew language, its length and priority (captions). */
   onTransmit?(lineId: string, take: number | null, lang: string, durationS: number, priority: number): void;
 }
@@ -85,7 +87,7 @@ function driveCurve(amount: number): Float32Array<ArrayBuffer> {
   return curve;
 }
 
-export function createCrewRadio({ mixer, library, random, initialLanguage = 'en-US', onTransmit }: CrewRadioOptions): CrewRadio {
+export function createCrewRadio({ mixer, library, random, initialLanguage = 'en-US', onTransmit, speakLocally, stopLocalSpeech }: CrewRadioOptions): CrewRadio {
   const ctx = mixer.ctx;
   const voiceBus = mixer.input('voice');
   let language = initialLanguage;
@@ -198,6 +200,7 @@ export function createCrewRadio({ mixer, library, random, initialLanguage = 'en-
   }
 
   function stopCurrent(): void {
+    stopLocalSpeech?.();
     const src = currentSrc;
     currentSrc = null;
     if (src) {
@@ -228,7 +231,11 @@ export function createCrewRadio({ mixer, library, random, initialLanguage = 'en-
     src.buffer = chosen.buffer;
     src.playbackRate.value = 0.99 + random() * 0.02;
     const gate = ctx.createGain();
-    gate.gain.value = 1;
+    const spoken = take ?? library.voiceTake?.(chosen.lang, id) ?? -1;
+    const selectedTake = spoken >= 0 ? spoken : null;
+    const hasSpeech = speakLocally?.(id, selectedTake, chosen.lang, startAt - now) ?? false;
+    const carrierLevel = hasSpeech ? 0.1 : 1;
+    gate.gain.value = carrierLevel;
     src.connect(gate);
     gate.connect(input);
     const dur = chosen.buffer.duration / src.playbackRate.value;
@@ -239,10 +246,10 @@ export function createCrewRadio({ mixer, library, random, initialLanguage = 'en-
       for (let i = 0; i < drops; i++) {
         const at = startAt + random() * Math.max(0.05, dur - 0.15);
         const len = 0.04 + random() * 0.09;
-        gate.gain.setValueAtTime(1, at);
-        gate.gain.linearRampToValueAtTime(0.08, at + 0.01);
-        gate.gain.setValueAtTime(0.08, at + len);
-        gate.gain.linearRampToValueAtTime(1, at + len + 0.01);
+        gate.gain.setValueAtTime(carrierLevel, at);
+        gate.gain.linearRampToValueAtTime(carrierLevel * 0.08, at + 0.01);
+        gate.gain.setValueAtTime(carrierLevel * 0.08, at + len);
+        gate.gain.linearRampToValueAtTime(carrierLevel, at + len + 0.01);
       }
     }
     const bedLevel = damage === 2 ? 0.175 : damage === 1 ? 0.112 : 0.07;
@@ -283,10 +290,7 @@ export function createCrewRadio({ mixer, library, random, initialLanguage = 'en-
     lastGroupPlay.set(currentGroup, { t: now, pri: line.pri });
     log.push({ id, lang: chosen.lang, t: +now.toFixed(3), dur: +dur.toFixed(3), ...(take != null ? { take } : {}) });
     if (log.length > 64) log.shift();
-    if (onTransmit) {
-      const spoken = take ?? library.voiceTake?.(chosen.lang, id) ?? -1;
-      onTransmit(id, spoken >= 0 ? spoken : null, chosen.lang, dur, line.pri);
-    }
+    onTransmit?.(id, selectedTake, chosen.lang, dur, line.pri);
     return true;
   }
 

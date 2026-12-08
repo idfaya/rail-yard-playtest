@@ -1,3 +1,4 @@
+import { createLocalCrewSpeech } from './localCrewSpeech.ts';
 /**
  * src/audio/audioEngine.ts — the Claude of Tanks sound engine (SFX r5).
  *
@@ -466,6 +467,7 @@ export function createAudio({
   let concussionFx = true;
   let crewVoice: CrewVoiceSetting = 'national';
   const chan: Record<SettingsChannel, number> = { engine: 1, combat: 1, ambience: 1, ui: 1, voice: 1 };
+  const crewSpeech = createLocalCrewSpeech(() => muted || paused ? 0 : masterVolume * chan.voice);
   const unit = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : fallback);
   try {
     const s = JSON.parse(localStorage.getItem('cot.settings.v1') || 'null');
@@ -2244,6 +2246,7 @@ export function createAudio({
     pool = createVoicePool({ mixer, library, random, budget: budget.voices, reverb: budget.reverb });
     pool.setOcclusionProbe((x, y, z) => occlusionAt(x, y, z));
     radio = createCrewRadio({ mixer, library, random,
+      speakLocally: crewSpeech.speak, stopLocalSpeech: crewSpeech.stop,
       onTransmit: (id, take, lang, durationS, priority) => { captions.radio(id, take, lang, durationS, priority); } });
     // Bells wait for the rollout: the countdown's frozen pre-battle (and every probe that holds a battle there) never tolls.
     ambience = createAmbienceDirector({ mixer, library, pool, random, getBellTowers: currentBellTowers, bellsAllowed: () => rolledOut });
@@ -2639,7 +2642,7 @@ export function createAudio({
       logSound('killcam:shot', { shooterId: e.shooterId, caliberMm: e.caliberMm });
     });
     on<TankRamEvent>('killcam:collision', (e) => onTankRam(e, true));
-    on<{ on?: boolean }>('ui:pause', (e) => { paused = !!e?.on; chooseSnapshot(); });
+    on<{ on?: boolean }>('ui:pause', (e) => { paused = !!e?.on; if (paused) crewSpeech.stop(); chooseSnapshot(); });
     // Preferences are state, so retain them even before the first audio gesture.
     bus.on('ui:volumes', (payload) => {
       const v = payload as VolumeEvent | undefined;
@@ -2648,6 +2651,7 @@ export function createAudio({
       for (const channel of ['engine', 'combat', 'ambience', 'ui', 'voice'] as const) {
         if (typeof v[channel] === 'number') { chan[channel] = unit(v[channel], chan[channel]); mixer?.setChannel(channel, chan[channel]); }
       }
+      if (masterVolume === 0 || chan.voice === 0) crewSpeech.stop();
       if (typeof v.alarmHeartbeat === 'boolean') alarmHeartbeat = v.alarmHeartbeat;
       if (typeof v.concussion === 'boolean') concussionFx = v.concussion;
       if (isCrewVoiceSetting(v.crewVoice) && v.crewVoice !== crewVoice) { crewVoice = v.crewVoice; applyCrewLanguage(); }
@@ -2970,10 +2974,12 @@ export function createAudio({
     update,
     setMasterVolume(value) {
       masterVolume = clamp(value, 0, 1);
+      if (masterVolume === 0) crewSpeech.stop();
       mixer?.setMaster(masterVolume);
     },
     mute(on) {
       muted = !!on;
+      if (muted) crewSpeech.stop();
       mixer?.setMuted(muted);
     },
     playGarageSting() {
