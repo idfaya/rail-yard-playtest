@@ -1,1 +1,0 @@
-export{t as K2_X_PROFILES}from"./k2X-giqdf8b5.js";

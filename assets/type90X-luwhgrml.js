@@ -1,1 +1,0 @@
-export{n as TYPE90_X_PROFILES}from"./type90X-gg1ghit0.js";

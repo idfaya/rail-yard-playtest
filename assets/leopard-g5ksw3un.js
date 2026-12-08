@@ -1,1 +1,0 @@
-export{t as LEOPARD_PROFILES}from"./leopard-omboi5b3.js";

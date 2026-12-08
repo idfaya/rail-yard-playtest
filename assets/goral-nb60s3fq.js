@@ -1,0 +1,1 @@
+export{t as GORAL_STYLE,n as logWork}from"./goral-i115vodk.js";

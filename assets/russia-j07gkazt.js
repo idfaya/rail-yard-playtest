@@ -1,1 +1,0 @@
-export{t as RUSSIA_PROFILES}from"./russia-i0aqv1cu.js";

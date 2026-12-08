@@ -1,1 +1,0 @@
-export{t as UK_PROFILES}from"./uk-m1us877j.js";

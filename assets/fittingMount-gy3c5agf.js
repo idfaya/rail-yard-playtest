@@ -1,1 +1,0 @@
-function e(e,t,n,r,i,a,o=null){n.position.set(r,i,a),o&&n.rotation.set(o[0],o[1],o[2]),(t===`hull`?e.hullG:e.turretG).add(n)}function t(e,t,n,r,i,a,o=[0,0,0]){n.position.set(r,i,a),n.rotation.set(o[0],o[1],o[2]),(t===`hull`?e.hullG:e.turretG).add(n)}export{t as n,e as t};

@@ -1,1 +1,0 @@
-export{t as K1A1_X_PROFILES}from"./k1a1X-oeson1g2.js";

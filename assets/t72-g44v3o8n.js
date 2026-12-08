@@ -1,1 +1,0 @@
-import{r as e}from"./tankFactoryCore-mvp6x8gu.js";import"./kit-c22ubqgt.js";import"./russia-i0aqv1cu.js";import{n as t,r as n}from"./t72ModernVariants-bkrbf30h.js";e.xform,Object.freeze({trackBandHex:12103584,trackBandRoughness:.96,trackBandEnvMapIntensity:.03});var r={t72b3m_2022:{build:t},t72bu_1989:{build:n}};export{r as T72_PROFILES};

@@ -1,1 +1,0 @@
-import{n as e}from"./telemetry-hbjl5r8m.js";var t=!1;function n(n,r,i){let a=globalThis;if(a.__SIM_KERNELS={...a.__SIM_KERNELS??{},mode:r.mode,source:n,reason:r.reason??null},!(r.mode!==`ts`||r.reason===`off`||t)&&(t=!0,typeof window==`object`&&typeof document==`object`))try{e().send({kind:`sim_kernels`,code:n,reason:r.reason??`unknown`})}catch{}}export{n as t};

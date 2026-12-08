@@ -1,1 +1,0 @@
-export{t as battleNotices}from"./battleNotices-hqvxpxq1.js";

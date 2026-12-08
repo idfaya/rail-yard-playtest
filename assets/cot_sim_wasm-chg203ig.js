@@ -1,1 +1,0 @@
-var e=`/rail-yard-playtest/assets/cot_sim_wasm-bwzagn3o.wasm`;export{e as t};

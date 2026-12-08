@@ -1,1 +1,0 @@
-export{t as LORRAIN_STYLE}from"./lorrain-ipritx65.js";

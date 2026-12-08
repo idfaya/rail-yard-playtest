@@ -1,1 +1,0 @@
-import"./mapIds-epzufou5.js";var e={sunElevationDeg:32,sunAzimuthDeg:115,turbidity:4,rayleigh:1.2,mieCoefficient:.006,mieDirectionalG:.82,fogDensity:74e-5,fogTintHex:8296376,fogMix:.55,envIntensity:.2,cloudOpacity:1,cloudOpacity2:.6,cloudTintHex:16777215,sunIntensity:4.5,sunColorHex:16773596,hemiIntensity:.32};export{e as t};

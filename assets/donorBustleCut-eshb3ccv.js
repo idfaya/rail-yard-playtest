@@ -1,1 +1,0 @@
-var e=-1.27,t=-1.83;function n(n,r,i=e,a=t){if(!(r>0))return n;if(!(i-a>r))throw RangeError(`bustle cut ${r} m does not fit its ${i-a} m band`);return n>=i?n:n<=a?n+r:i+(n-i)*(i-(a+r))/(i-a)}export{t as n,n as r,e as t};
