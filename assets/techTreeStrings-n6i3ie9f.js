@@ -1,1 +1,0 @@
-import{t as e}from"./preload-helper-lr9qjrqr.js";import{t}from"./i18nSlices-nqazq9a9.js";var n=t({"en-US":()=>e(()=>import(`./i18n.techTree.en-US-jnl92rrk.js`),[]),"zh-CN":()=>e(()=>import(`./i18n.techTree.zh-CN-dceohdj5.js`),[])});export{n as ensureTechTreeStrings};
