@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../game/stateCore.ts';
 import { YARD_BOARD_HALF_M, YARD_BRICK_SECTION_HEIGHT_M, YARD_CELL_M, YARD_ROWS, yardBrickColumns, yardTileCenter } from '../sim/brickYardLayout.ts';
+import { bakeAsphalt, bakeMasonry, bakeRolledSteel } from './brickYardSurfaces.ts';
 import { setObbShape, type CollisionRecord } from './collision.ts';
 
 type ShadowSetup = (material: THREE.Material) => void;
@@ -9,52 +10,6 @@ type Brick = Box & { record: CollisionRecord; support?: Brick; upper?: Brick };
 interface BrickInstance { mesh: THREE.InstancedMesh; index: number; box: Brick }
 const SECTION_M = YARD_BRICK_SECTION_HEIGHT_M;
 const LOW_WALL_M = 1.75;
-
-function masonryTexture(widthM: number, heightM: number): THREE.DataTexture {
-  const size = 512;
-  const data = new Uint8Array(size * size * 4);
-  const rng = mulberry32(19585);
-  const columns = Math.round(widthM / .245);
-  const rows = Math.round(heightM / .087);
-  const variation = new Float32Array((columns + 1) * rows).map(() => rng());
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const u = x * columns / size + ((Math.floor(y * rows / size) & 1) ? .5 : 0);
-    const v = y * rows / size;
-    const mortar = u % 1 < .052 || v % 1 < .13;
-    const slabJoint = heightM === SECTION_M && y >= size - 7;
-    const tone = (rng() - .5) * 17 + (mortar ? 0 : variation[Math.floor(v) * (columns + 1) + Math.floor(u)] * 36 - 18);
-    const index = (y * size + x) * 4;
-    data[index] = (slabJoint ? 78 : mortar ? 133 : 148) + tone;
-    data[index + 1] = (slabJoint ? 67 : mortar ? 118 : 67) + tone * .58;
-    data[index + 2] = (slabJoint ? 58 : mortar ? 104 : 44) + tone * .42;
-    data[index + 3] = 255;
-  }
-  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 4;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function asphaltTexture(): THREE.DataTexture {
-  const size = 192, data = new Uint8Array(size * size * 4), rng = mulberry32(2062);
-  for (let i = 0; i < data.length; i += 4) {
-    const gray = 42 + rng() * 21 + rng() * 21;
-    data[i] = gray; data[i + 1] = gray + 2; data[i + 2] = gray + 4; data[i + 3] = 255;
-  }
-  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
-}
 
 export function createBrickYardBoard(groundAt: (x: number, z: number) => number, setupShadow?: ShadowSetup) {
   const root = new THREE.Group();
@@ -199,21 +154,27 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
     brickUv.setX(i, brickUv.getX(i) * 2);
   }
   geo.push(block, mainBrickBlock, brush);
-  const asphalt = asphaltTexture();
-  textures.push(asphalt);
-  pool('tile-asphalt', paving, material({ map: asphalt, color: 0x939aa0, roughness: .98 }), block, false);
+  function addSurface({ albedo, properties }: ReturnType<typeof bakeAsphalt>, bumpScale: number, metal = false) {
+    textures.push(albedo, properties);
+    return material({
+      map: albedo, bumpMap: properties, bumpScale, roughnessMap: properties, roughness: 1,
+      ...(metal ? { metalnessMap: properties, metalness: 1 } : {}),
+    });
+  }
+
+  const asphalt = bakeAsphalt();
+  pool('tile-asphalt', paving, addSurface(asphalt, .035), block, false);
   pool('tile-water', water, material({ color: 0x173b4b, roughness: .24, metalness: .28 }), block, false);
   pool('tile-ice', ice, material({ color: 0x617f88, roughness: .28, metalness: .16 }), block, false);
   pool('tile-brush', hedges, material({ color: 0x405537, roughness: 1 }), brush, false);
-  const cap = material({ color: 0x595550, roughness: .97 });
+  const cap = material({ map: asphalt.albedo, bumpMap: asphalt.properties, bumpScale: .035,
+    color: 0xaba39a, roughnessMap: asphalt.properties, roughness: 1 });
   for (const [name, pieces, h] of [['tile-brick', stone, SECTION_M], ['tile-base-brick', lowStone, LOW_WALL_M]] as const) {
-    const brickMap = masonryTexture(q, h);
-    textures.push(brickMap);
-    const brick = material({ map: brickMap, roughness: .89, bumpMap: brickMap, bumpScale: .065 });
+    const brick = addSurface(bakeMasonry(q, h), .069);
     const mesh = pool(name, pieces, [brick, brick, cap, brick, brick, brick], h === SECTION_M ? mainBrickBlock : block);
     pieces.forEach((box, index) => instanceByRecord.set(box.record, { mesh, index, box }));
   }
-  pool('tile-steel', steel, material({ color: 0x848d96, metalness: .72, roughness: .37 }), block);
+  pool('tile-steel', steel, addSurface(bakeRolledSteel(), .028, true), block);
   pool('tile-steel-bolts', steelBolts, material({ color: 0xa9aeb5, metalness: .68, roughness: .35 }), block);
   pool('tile-headquarters', hq, material({ color: 0x353b3f, metalness: .64, roughness: .39 }), block);
   const beacon = new THREE.CylinderGeometry(.5, .5, 1, 12);
@@ -232,14 +193,14 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
   // The chase camera can sit outside the board at spawn. Continue the ground
   // under the rim so the sky is only visible above the horizon.
   const apronSizeM = 1400;
-  const apronMap = asphalt.clone();
+  const apronMap = asphalt.albedo.clone();
   apronMap.wrapS = apronMap.wrapT = THREE.RepeatWrapping;
   apronMap.repeat.setScalar(apronSizeM / YARD_CELL_M);
   apronMap.needsUpdate = true;
   textures.push(apronMap);
   const apronGeo = new THREE.PlaneGeometry(apronSizeM, apronSizeM);
   geo.push(apronGeo);
-  const apron = new THREE.Mesh(apronGeo, material({ map: apronMap, color: 0x62666b, roughness: 1 }));
+  const apron = new THREE.Mesh(apronGeo, material({ map: apronMap, color: 0x737475, roughness: .98 }));
   apron.name = 'tile-yard-ground-apron';
   apron.rotation.x = -Math.PI / 2;
   apron.position.y = -.55;
