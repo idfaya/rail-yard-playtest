@@ -1,3 +1,4 @@
+import { yardMarkUrl } from './inlineArt.ts';
 /**
  * battleLoad.ts — pre-battle loading screen (World of Tanks battle-load
  * identity): map name + biome art, the two team rosters with vehicle names /
@@ -104,7 +105,7 @@ export function primeMapLqipWhenIdle(): void {
 // (tools/brand-marks.mjs writes public/brand/mark-motion.svg from brandMarkMotion.ts; its reduced-motion rule is inside),
 // primed in idle time with the placeholders. As an image it adds no script: importing brandMarkMotion.ts, a lazy chunk
 // that needs brandMark.ts, split the boot graph's shared brandMark chunk into one request more.
-const MARK_MOTION_URL = '/brand/mark-motion.svg';
+const MARK_MOTION_URL = yardMarkUrl;
 /** The mark's height in the foot (its slot is sized from it, so the mark never moves the stage line). */
 const MARK_H = 22;
 

@@ -1,3 +1,4 @@
+import { yardMarkUrl } from './inlineArt.ts';
 /**
  * transition.ts — branded full-screen transitions between game states.
  *
@@ -171,7 +172,7 @@ export function createTransition(): TransitionScreen {
   root.innerHTML =
     `<div class="bg lo"></div><div class="bg hi"></div><div class="scrim"></div><div class="vig"></div>` +
     `<div class="core">` +
-    `<img class="mark" src="/brand/mark.svg" alt="" draggable="false">` +
+    `<img class="mark" src="${yardMarkUrl}" alt="" draggable="false">` +
     `<div class="kick"></div><div class="title"></div><div class="sub"></div>` +
     `<div class="meter"><div class="mrow"><div class="mstage"></div>` +
     `<div class="mpct num">0%</div></div>` +

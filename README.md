@@ -15,10 +15,10 @@ npm run build
 npm run preview
 ```
 
-Open the preview server's `/rail-yard-playtest/` path. Build output is in `dist/`. The included WASM module is used by the local simulation. The web build does not require Rust.
+Open the preview server's `/rail-yard-playtest/` path. Build output is in `dist/`. The local simulation uses its TypeScript implementation.
 
 The source lives on `source`. GitHub Pages serves the contents of `dist/` from `main`. Publish the build output to the root of `main` to update the existing URL. The preview assembles its runtime entirely from this repository and the dependencies pinned in `package-lock.json`.
 
 See [NOTICE](NOTICE.md), [the license policy](LICENSE-POLICY.md), and [third-party attribution](docs/ATTRIBUTION.md).
 
-The browser generates the terrain material maps, particle sheets, and loading-screen illustration. The illustration uses the same yard layout as the battle. The asset directory retains recorded audio, the specialized volume-effect atlases, and interface media.
+The browser synthesizes the terrain, volume and particle atlases, loader art, tactical plates, tank icons, and combat sounds. Crew radio uses generated tones and localized captions. Typography uses system fonts. The versioned build checks that its bundle contains only JavaScript and CSS alongside HTML and the generated web manifest.

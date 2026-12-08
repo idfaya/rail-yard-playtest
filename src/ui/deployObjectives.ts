@@ -1,3 +1,4 @@
+import { YARD_BOARD_HALF_M, YARD_DEPLOYMENT } from '../sim/brickYardLayout.ts';
 // The Deploy screen's objective map (brand-ui 242; the Premiere direction's 04-deploy page, its .bfield .mm). Copyright ©
 // 2026 Kevin B. Liu.
 // The chosen battlefield's opening objectives for the chosen mode (spawns, capture zones, flag bases, frontline sectors,
@@ -14,15 +15,15 @@ import { projectWorldToMinimap } from './minimapOrientation.ts';
 import { uiCanvas } from './uiCanvas.ts';
 
 interface BakedMap { readonly size: number; readonly modes: Readonly<Record<string, ObjectiveStateView>> }
-interface Baked { readonly maps: Readonly<Record<string, BakedMap>> }
-
-let baked: Promise<Baked | null> | null = null;
-function load(): Promise<Baked | null> {
-  baked ??= fetch('/minimaps/objectives.json')
-    .then((response) => (response.ok ? response.json() as Promise<Baked> : null))
-    .catch(() => null);
-  return baked;
-}
+const yardMap: BakedMap = {
+  size: YARD_BOARD_HALF_M * 2,
+  modes: {
+    standard: { id: 'standard', spawns: [
+      ...YARD_DEPLOYMENT.alpha.map(({ x, z }) => ({ x, z, team: 'alpha' as const })),
+      ...YARD_DEPLOYMENT.bravo.map(({ x, z }) => ({ x, z, team: 'bravo' as const })),
+    ] },
+  },
+};
 
 function markersOf(state: ObjectiveStateView): ObjectiveMarker[] {
   if (state.id !== 'standard') return objectiveMarkers(state);
@@ -45,8 +46,7 @@ const letterStyle: CanvasTextStyle = {
 /** Draw `mapId`'s opening objectives for `mode` on `canvas` (sized to its box by uiCanvas, redrawn when the box or the
  *  ratio changes and when it shows again); cleared when there are none. */
 export async function drawDeployObjectives(canvas: HTMLCanvasElement, mapId: string, mode: string): Promise<void> {
-  const data = await load();
-  shown.set(canvas, { map: data?.maps[mapId] ?? null, mode });
+  shown.set(canvas, { map: mapId === 'railyard' ? yardMap : null, mode: mode === 'endless_horde' ? 'standard' : mode });
   uiCanvas(canvas, { draw: paintObjectives }).redraw();
 }
 

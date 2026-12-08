@@ -366,12 +366,7 @@ export function parseTypeMarker(keywords: string): TypeMarker {
 /** The head markup one document gets: preloads for the faces its first paint uses, then its rules. */
 export function typeHead(marker: TypeMarker | string): string {
   const parsed = typeof marker === 'string' ? parseTypeMarker(marker) : marker;
-  const links = parsed.preload.map((token) =>
-    `<link rel="preload" href="${typeFaceFile(token)}" as="font" type="font/woff2" crossorigin>`);
-  // The head's rules sit in the surfaces layer with every other sheet (src/ui/styleLayers.ts): unlayered, they would
-  // beat every layered rule whatever its specificity.
-  return `${links.join('')}<style id="cot-font-faces">${LAYER_ORDER}@layer surfaces{${fontFaceCss(parsed.families)}\n`
-    + `${typeTokenCss(parsed)}}</style>`;
+  return `<style id="cot-font-faces">${LAYER_ORDER}@layer surfaces{${typeTokenCss(parsed)}}</style>`;
 }
 
 /** The document marker: `<!--cot:type ui mono display-700 body-500-->`. */

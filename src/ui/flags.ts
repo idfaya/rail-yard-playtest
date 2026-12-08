@@ -1,49 +1,29 @@
-// Official country flags from lipis/flag-icons. Importing individual 4x3
-// assets keeps Vite's output limited to the nations the roster actually uses
-// instead of shipping the package's complete flag catalog and global CSS.
-
-import au from 'flag-icons/flags/4x3/au.svg?url';
-import br from 'flag-icons/flags/4x3/br.svg?url';
-import ca from 'flag-icons/flags/4x3/ca.svg?url';
-import cn from 'flag-icons/flags/4x3/cn.svg?url';
-import de from 'flag-icons/flags/4x3/de.svg?url';
-import dk from 'flag-icons/flags/4x3/dk.svg?url';
-import fr from 'flag-icons/flags/4x3/fr.svg?url';
-import gb from 'flag-icons/flags/4x3/gb.svg?url';
-import il from 'flag-icons/flags/4x3/il.svg?url';
-import it from 'flag-icons/flags/4x3/it.svg?url';
-import jp from 'flag-icons/flags/4x3/jp.svg?url';
-import kr from 'flag-icons/flags/4x3/kr.svg?url';
-import pl from 'flag-icons/flags/4x3/pl.svg?url';
-import ru from 'flag-icons/flags/4x3/ru.svg?url';
-import se from 'flag-icons/flags/4x3/se.svg?url';
-import ua from 'flag-icons/flags/4x3/ua.svg?url';
-import us from 'flag-icons/flags/4x3/us.svg?url';
-import xx from 'flag-icons/flags/4x3/xx.svg?url';
-import za from 'flag-icons/flags/4x3/za.svg?url';
 import { flagIconCode } from './flagCodes.ts';
+import { svgData } from './inlineArt.ts';
 
-const FLAG_URL: Readonly<Record<string, string>> = Object.freeze({
-  au, br, ca, cn, de, dk, fr, gb, il, it, jp, kr, pl, ru, se, ua, us, xx, za,
-});
+const codes = new Map<string, string>();
 
-/** Bundled official flag URL for CSS backgrounds and image elements. */
 export function flagIconUrl(nation: string): string {
-  return FLAG_URL[flagIconCode(nation)];
+  const code = flagIconCode(nation);
+  const existing = codes.get(code);
+  if (existing) return existing;
+  let art: string;
+  if (code === 'us') {
+    const stripes = Array.from({ length: 7 }, (_, i) => `<rect y="${i * 60 / 13}" width="40" height="${30 / 13}" fill="#bb3c4c"/>`).join('');
+    const stars = Array.from({ length: 12 }, (_, i) => `<circle cx="${2 + i % 4 * 4.3}" cy="${2 + Math.floor(i / 4) * 4.5}" r=".75" fill="#fff"/>`).join('');
+    art = `<rect width="40" height="30" fill="#f3efea"/>${stripes}<rect width="18" height="16" fill="#34447c"/>${stars}`;
+  } else if (code === 'cn') {
+    art = '<rect width="40" height="30" fill="#c62e2c"/><path fill="#f7d960" d="m10 4 1.5 4.5h4.8l-3.9 2.8 1.5 4.5-3.9-2.8-3.9 2.8 1.5-4.5-3.9-2.8h4.8z"/>';
+  } else {
+    art = `<rect width="40" height="30" rx="4" fill="#444c53"/><text x="20" y="20" fill="#eee" font-size="12" font-family="sans-serif" text-anchor="middle">${code.toUpperCase()}</text>`;
+  }
+  const url = svgData('0 0 40 30', art);
+  codes.set(code, url);
+  return url;
 }
 
-/**
- * Render the official flag-icons asset for a roster nation.
- * The adjacent garage text already names the nation, so the image is
- * deliberately decorative and hidden from assistive technology.
- */
 export function flagIconHTML(nation: string, width = 24, height = 0): string {
-  const code = flagIconCode(nation);
   const w = Number.isFinite(width) && width > 0 ? Math.round(width) : 24;
   const h = Number.isFinite(height) && height > 0 ? Math.round(height) : Math.round(w * 0.75);
-  return `<img class="cot-flag" src="${flagIconUrl(nation)}" width="${w}" height="${h}" ` +
-    `data-country-code="${code}" alt="" aria-hidden="true" draggable="false" style="${NATION_CHIP}">`;
+  return `<img class="cot-flag" src="${flagIconUrl(nation)}" width="${w}" height="${h}" data-country-code="${flagIconCode(nation)}" alt="" aria-hidden="true" draggable="false">`;
 }
-
-/** The nation chip (brand-ui BUI-F4): every flag shares the icon set's chamfered corner, at any rendered size. */
-const NATION_CHIP = 'clip-path:polygon(0 0,calc(100% - 2px) 0,100% 2px,100% 100%,2px 100%,0 calc(100% - 2px))';

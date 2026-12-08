@@ -651,7 +651,6 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
     `<span${currentLocale === 'zh-CN' ? ' class="is-current"' : ''}>中文</span></span></button>` +
     `<a class="cot-locale-credit" href="https://generaltranslation.com/" target="_blank" rel="noreferrer" ` +
     `aria-label="${t('publicNav.language.creditEyebrow')} ${t('publicNav.language.creditName')}">` +
-    `<img src="/brand/partners/general-translation.png" alt="" draggable="false">` +
     `<span><small>${t('publicNav.language.creditEyebrow')}</small>` +
     `<strong>${t('publicNav.language.creditName')}</strong></span></a></div>` +
     `<a class="nv cot-github" data-nav="github" href="https://github.com/Kevin-Liu-01/Claude-of-Tanks" ` +
@@ -1639,9 +1638,8 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
       if (!kind) return;
       let pending = technicalLabelData.get(specId);
       if (!pending) {
-        // (a tank without labels is remembered; a request the network dropped is forgotten, so the next open asks again)
-        pending = fetch(labels.technicalLabelsUrl(specId)).then((response) => (response.ok ? response.json() : null))
-          .then((json) => (json ? labels.parseTechnicalLabels(json, specId) : null))
+        pending = import('./yardTechnicalData.ts')
+          .then(({ YARD_LABELS }) => specId === YARD_LABELS.id ? labels.parseTechnicalLabels(YARD_LABELS, specId) : null)
           .catch(() => { technicalLabelData.delete(specId); return null; });
         technicalLabelData.set(specId, pending);
       }

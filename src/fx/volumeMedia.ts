@@ -1,3 +1,4 @@
+import { generateVolumeAtlas } from './proceduralVolumeAtlas.ts';
 /**
  * volumeMedia.ts — simulated volumetric media: smoke, dust, soil and fireball bodies (destruction-fx lane, 2026-10-07).
  *
@@ -52,23 +53,19 @@ interface VolumeAtlasLayout {
     readonly gamma: number }>>;
   readonly bands: number;
   readonly flowScale: number;
-  readonly urlA: string;
-  readonly urlB: string;
 }
 
 export const VOLUME_ATLAS: VolumeAtlasLayout = Object.freeze({
-  columns: 8,
-  rowsPerBand: 8,
-  frames: 64,
-  tile: 128,
+  columns: 4,
+  rowsPerBand: 4,
+  frames: 16,
+  tile: 64,
   media: Object.freeze({
     billow: Object.freeze({ firstBand: 0, variants: 1, gamma: 1.5 }),
     burst: Object.freeze({ firstBand: 1, variants: 1, gamma: 1.8 }),
   }),
   bands: 2,
   flowScale: 0.25,
-  urlA: '/fx/vol-media-a.png',
-  urlB: '/fx/vol-media-b.png',
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -810,51 +807,19 @@ export function createVolumeMedia(o: VolumeMediaOptions): VolumeMedia {
   mesh.visible = false;
   group.add(mesh);
 
-  // --- the atlas load (lazy: warm() at battle warm or Studio entry)
   let ready = false;
   let loading: Promise<boolean> | null = null;
-  async function loadSheet(src: string): Promise<ImageBitmap | HTMLImageElement> {
-    if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
-      try {
-        const blob = await (await fetch(src)).blob();
-        return await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'flipY' });
-      } catch { /* fall back to an image element below */ }
-    }
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = async () => { try { await img.decode?.(); } catch { /* onload suffices */ } resolve(img); };
-      img.onerror = () => reject(new Error(`volume media atlas failed: ${src}`));
-      img.src = src;
-    });
-  }
-  function sheetTexture(img: ImageBitmap | HTMLImageElement, name: string): THREE.Texture {
-    const t = new THREE.Texture(img as unknown as HTMLImageElement);
-    t.name = name;
-    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-    t.magFilter = THREE.LinearFilter;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.generateMipmaps = true;
-    t.colorSpace = THREE.NoColorSpace; // data, not colour: the shader decodes it
-    t.premultiplyAlpha = false;
-    // an ImageBitmap arrives already flipped (imageOrientation 'flipY'); an image element flips on upload
-    t.flipY = !(typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap);
-    t.needsUpdate = true;
-    return t;
-  }
   function warm(): Promise<boolean> {
     if (ready) return Promise.resolve(true);
-    if (typeof Image === 'undefined' && typeof createImageBitmap !== 'function') return Promise.resolve(false);
-    if (!loading) {
-      loading = Promise.all([loadSheet(VOLUME_ATLAS.urlA), loadSheet(VOLUME_ATLAS.urlB)]).then(([a, b]) => {
-        (mapA.value as THREE.Texture).dispose();
-        (mapB.value as THREE.Texture).dispose();
-        mapA.value = sheetTexture(a, 'fx-volume-a');
-        mapB.value = sheetTexture(b, 'fx-volume-b');
-        ready = true;
-        return true;
-      }).catch(() => { loading = null; return false; });
-    }
+    loading ??= Promise.resolve().then(() => {
+      const [a, b] = generateVolumeAtlas(VOLUME_ATLAS);
+      mapA.value.dispose();
+      mapB.value.dispose();
+      mapA.value = a;
+      mapB.value = b;
+      ready = true;
+      return true;
+    }).catch(() => { loading = null; return false; });
     return loading;
   }
 

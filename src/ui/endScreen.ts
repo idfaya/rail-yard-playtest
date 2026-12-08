@@ -1,3 +1,4 @@
+import { yardMarkUrl } from './inlineArt.ts';
 import { battleEndArt, shotAccuracy } from './battleReportMedia.ts';
 import { battleLoadModeLabel } from './battleLoad.ts';
 import { GAME_MODE_DEFINITIONS } from '../sim/gameModeCatalog.ts';
@@ -1533,7 +1534,7 @@ export function createEndScreen(bus: EventBus, host: HTMLElement): EndScreenRunt
     // the commander mark signs the report at the row's far end: the brand's own still master (tools/brand-marks.mjs),
     // sized and lazy (imported, brandMark.ts's chunk would split off the boot graph)
     const mark = el('img', 'es-mark', actions);
-    mark.src = '/brand/mark.svg';
+    mark.src = yardMarkUrl;
     mark.alt = '';
     mark.width = 45;
     mark.height = 26;

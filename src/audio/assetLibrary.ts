@@ -1,43 +1,17 @@
-/**
- * Sound asset library: fetch, decode and hold the generated sample banks.
- *
- * - Format: Opus in WebM (Chrome, Firefox, Safari ≥ 17.4). A 650-byte probe
- *   is decoded first — `canPlayType` disagreed with decoding on older iOS —
- *   and an engine that cannot decode it keeps the procedural fallbacks.
- * - Memory: each asset decodes at the rate its manifest record asks for
- *   (24 kHz for assets with nothing above 10 kHz, always 24 kHz on the mobile
- *   tier) through a cached OfflineAudioContext; AudioBuffers play in any
- *   context, so the realtime context resamples on playback.
- * - Loading is lazy, deduplicated and concurrency-limited; groups of assets
- *   load on demand (a battle's roster, its map's scene, a crew language) and
- *   least-recently-used banks are evicted past the tier's decoded budget.
- * - Two lanes share the decode slots (2026-10-14): the front lane is served
- *   before the bulk. An asset joins it when loaded `{ front: true }` (the
- *   sounds of a battle's countdown) or the first time something asks to play
- *   it before it has decoded, so a sound wanted now never waits behind a
- *   battle's worth of banks queued for later.
- * - Failure is local: a missing or undecodable file mutes that one variant.
- */
-
+/** Seeded Web Audio banks, produced in memory from effect metadata. */
 import { SFX_ASSETS, type SfxAssetRecord } from './sfxManifest.generated.ts';
 import { VOICE_PACKS } from './voiceManifest.generated.ts';
 
-const PROBE_WEBM_B64 = 'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAJaEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggEwTbuMU6uEHFO7a1OsggJE7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiEBRAAAAAAAAFlSua+WuAQAAAAAAAFzXgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhkFfT1BVU1aqg2MuoFa7hATEtACDgQLhkZ+BAbWIQOdwAAAAAABiZIEQY6KTT3B1c0hlYWQBATgBgLsAAAAAABJUw2fRc3POY8CLY8WIAAAAAAAAAAFnyJlFo4dFTkNPREVSRIeMTGF2YyBsaWJvcHVzZ8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMC4wNjgwMDAwMDAAH0O2dUC454EAo7aBAACASIIut2xWt/QAAeXNngFGUIWXtzyTyRdZwxGaQd8AnvLXOrYji9/f7ABDXS1wlpp/VmSjqYEAFYBIpIhXrJiFA1wmCZMxJ/E6Sew3zKC9w+kbkzg5GqXIpP7pdWvgo6qBACmASJwbUlFFAKzi1LSrmF5J5U7LjWfTJzCwN3ATRwGLKpwcQ7ZED/agpKGYgQA9AEgGV2aBMUjSeumVrXp/vdBZnsCUm4EHdaKEAM3+YBxTu2uRu4+zgQC3iveBAfGCAYbwgQM=';
+import { synthesizeEffect, synthesizedRecord, synthesizeRadio } from './syntheticAudio.ts';
 
-type DecodeContext = Pick<BaseAudioContext, 'decodeAudioData'>;
+const records: Readonly<Record<string, SfxAssetRecord>> = Object.fromEntries(
+  Object.entries(SFX_ASSETS).map(([id, record]) => [id, synthesizedRecord(record)]),
+);
 
 interface AssetLibraryOptions {
-  context: AudioContext;
-  /** Base URL of the deployed public directory (import.meta.env.BASE_URL). */
-  base?: string;
-  /** Mobile tier: decode everything at 24 kHz and keep a smaller budget. */
   lowMemory?: boolean;
-  /** Soft cap for decoded sound effects: only unpinned, idle assets are evicted past it. */
   maxDecodedMb?: number;
-  /** Variants decoded per asset (mobile keeps one; pitch jitter supplies the variety). */
   maxVariants?: number;
-  fetchImpl?: typeof fetch;
-  createDecoder?: (sampleRate: number) => DecodeContext | null;
   /** Assets decoded before this library existed (predecodeAssets: the interface set at boot idle), ready from the start. */
   seed?: ReadonlyMap<string, readonly AudioBuffer[]> | null;
 }
@@ -86,56 +60,25 @@ interface Entry {
   lastVariant: number;
 }
 
-function decodeBase64(b64: string): ArrayBuffer {
-  const binary = typeof atob === 'function' ? atob(b64) : '';
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
-  return out.buffer;
-}
-
-function defaultDecoder(sampleRate: number): DecodeContext | null {
-  const scope = globalThis as typeof globalThis & { OfflineAudioContext?: typeof OfflineAudioContext };
-  if (!scope.OfflineAudioContext) return null;
-  try { return new scope.OfflineAudioContext(1, 1, sampleRate); } catch { return null; }
-}
-
 function bufferBytes(buffer: AudioBuffer): number {
   return buffer.length * buffer.numberOfChannels * 4;
 }
 
-/**
- * Decode assets with no audio device yet (an OfflineAudioContext per decode rate): the interface set at boot idle, so the
- * first press anywhere finds its sound ready (2026-10-13). The files and rates are the library's own; a failure leaves
- * that asset out (the library loads it later as usual).
- */
-export async function predecodeAssets(ids: Iterable<string>, { base = '/', fetchImpl = (...args: Parameters<typeof fetch>) => fetch(...args),
-  createDecoder = defaultDecoder }: Pick<AssetLibraryOptions, 'base' | 'fetchImpl' | 'createDecoder'> = {}): Promise<Map<string, AudioBuffer[]>> {
-  const root = base.endsWith('/') ? base : `${base}/`;
+export async function predecodeAssets(ids: Iterable<string>): Promise<Map<string, AudioBuffer[]>> {
   const out = new Map<string, AudioBuffer[]>();
-  await Promise.all([...ids].map(async (id) => {
-    const rec = SFX_ASSETS[id];
-    const decoder = rec ? createDecoder(rec.r) : null;
-    if (!rec || !decoder) return;
-    try {
-      const buffers = await Promise.all(Array.from({ length: rec.n }, async (_, i) => {
-        const res = await fetchImpl(`${root}audio/sfx/${rec.g}/${id}_${i}.webm`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return decoder.decodeAudioData(await res.arrayBuffer());
-      }));
-      out.set(id, buffers);
-    } catch { /* left to the library's own load */ }
-  }));
+  if (typeof AudioBuffer === 'undefined') return out;
+  for (const id of ids) {
+    const record = records[id];
+    if (!record) continue;
+    out.set(id, [synthesizeEffect(id, record, 0)]);
+  }
   return out;
 }
 
 export function createAssetLibrary({
-  context,
-  base = '/',
   lowMemory = false,
-  maxDecodedMb = lowMemory ? 96 : 200,
-  maxVariants = lowMemory ? 1 : Infinity,
-  fetchImpl = (...args) => fetch(...args),
-  createDecoder = defaultDecoder,
+  maxDecodedMb = lowMemory ? 50 : 90,
+  maxVariants = lowMemory ? 1 : 2,
   seed = null,
 }: AssetLibraryOptions): AssetLibrary {
   const entries = new Map<string, Entry>();
@@ -144,8 +87,7 @@ export function createAssetLibrary({
   const readyVoices = new Set<string>();
   /** Load promises seen to settle (idle()): a settled load is never waited on again. */
   const settledLoads = new WeakSet<Promise<void>>();
-  const decoders = new Map<number, DecodeContext | null>();
-  let supported: boolean | null = null;
+  const supported = typeof AudioBuffer === 'function';
   let active = 0;
   /** Decoded sound-effect bytes (the evictable pool); crew packs count separately. */
   let decodedBytes = 0;
@@ -158,30 +100,12 @@ export function createAssetLibrary({
   const bulkWaiting: Waiter[] = [];
   const frontIds = new Set<string>();
   const CONCURRENCY = 6;
-  const root = base.endsWith('/') ? base : `${base}/`;
   for (const [id, decoded] of seed ?? []) {
     const buffers = decoded.slice(0, Math.max(1, maxVariants));
     if (!SFX_ASSETS[id] || !buffers.length) continue;
     const bytes = buffers.reduce((sum, b) => sum + bufferBytes(b), 0);
     entries.set(id, { buffers, state: 'ready', promise: Promise.resolve(), last: performance.now(), bytes, lastVariant: -1 });
     decodedBytes += bytes;
-  }
-
-  function decoderFor(rate: number): DecodeContext {
-    const r = lowMemory ? Math.min(rate, 24000) : rate;
-    if (r === context.sampleRate) return context;
-    if (!decoders.has(r)) decoders.set(r, createDecoder(r));
-    return decoders.get(r) ?? context;
-  }
-
-  async function decode(bytes: ArrayBuffer, rate: number): Promise<AudioBuffer> {
-    const decoder = decoderFor(rate);
-    try {
-      return await decoder.decodeAudioData(bytes.slice(0));
-    } catch (error) {
-      if (decoder === context) throw error;
-      return context.decodeAudioData(bytes);
-    }
   }
 
   async function slot<T>(id: string, task: () => Promise<T>): Promise<T> {
@@ -218,16 +142,7 @@ export function createAssetLibrary({
     }
   }
 
-  const ready = (async () => {
-    try {
-      await context.decodeAudioData(decodeBase64(PROBE_WEBM_B64));
-      supported = true;
-    } catch {
-      supported = false;
-      console.warn('[audio] this browser cannot decode Opus/WebM — procedural sound fallback active');
-    }
-    return supported;
-  })();
+  const ready = Promise.resolve(supported);
 
   function evictIfNeeded(): void {
     const budget = maxDecodedMb * 1024 * 1024;
@@ -247,7 +162,7 @@ export function createAssetLibrary({
   }
 
   function loadOne(id: string): Promise<void> {
-    const rec = SFX_ASSETS[id];
+    const rec = records[id];
     if (!rec) return Promise.resolve();
     let entry = entries.get(id);
     if (!entry) {
@@ -259,12 +174,10 @@ export function createAssetLibrary({
     target.state = 'loading';
     target.promise = (async () => {
       if (!(await ready)) { target.state = 'failed'; return; }
-      const files = Array.from({ length: Math.max(1, Math.min(rec.n, maxVariants)) }, (_, i) => `${root}audio/sfx/${rec.g}/${id}_${i}.webm`);
-      const buffers = await Promise.all(files.map((url) => slot(id, async () => {
+      const variants = Math.max(1, Math.min(rec.n, maxVariants));
+      const buffers = await Promise.all(Array.from({ length: variants }, (_, i) => slot(id, async () => {
         try {
-          const res = await fetchImpl(url);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return await decode(await res.arrayBuffer(), rec.r);
+          return synthesizeEffect(id, rec, i);
         } catch {
           failed++;
           return null;
@@ -303,7 +216,7 @@ export function createAssetLibrary({
   return {
     ready,
     get supported() { return supported; },
-    record: (id) => SFX_ASSETS[id],
+    record: (id) => records[id],
     has(id) {
       const entry = entries.get(id);
       return !!entry && entry.state === 'ready';
@@ -346,17 +259,8 @@ export function createAssetLibrary({
         await Promise.all(Object.entries(pack).map(async ([line, takes]) => {
           const entry: Entry = { buffers: [], state: 'loading', promise: null, last: 0, bytes: 0, lastVariant: -1 };
           voiceEntries.set(voiceKey(language, line), entry);
-          entry.buffers = await Promise.all(takes.map((_, i) => voiceSlot(async () => {
-            try {
-              const res = await fetchImpl(`${root}audio/voice/${language}/${line}_${i}.webm`);
-              if (!res.ok) throw new Error(`HTTP ${res.status}`);
-              // Speech is band-limited by the radio chain anyway: 24 kHz decode.
-              return await decode(await res.arrayBuffer(), 24000);
-            } catch {
-              failed++;
-              return null;
-            }
-          })));
+          entry.buffers = await Promise.all(takes.map((duration, i) => voiceSlot(async () =>
+            synthesizeRadio(line, i, duration))));
           entry.bytes = entry.buffers.reduce((sum, b) => sum + (b ? bufferBytes(b) : 0), 0);
           voiceBytes += entry.bytes;
           entry.state = entry.buffers.some(Boolean) ? 'ready' : 'failed';

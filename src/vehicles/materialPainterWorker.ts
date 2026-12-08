@@ -32,29 +32,8 @@ export function paintMaterialBase<C extends MaterialCanvas>(
   }
 }
 
-interface MaterialPainterFontPorts {
-  fonts: Pick<FontFaceSet, 'add' | 'delete' | 'has' | 'check'>;
-  readBytes(url: string): Promise<ArrayBuffer>;
-  createFont(bytes: ArrayBuffer): FontFace;
-}
-/** Individual loaded font readiness; FontFaceSet.ready may wait on rendering. */
-export async function loadMaterialPainterFont(url: string, ports: MaterialPainterFontPorts): Promise<boolean> {
-  let font: FontFace | null = null;
-  try {
-    font = ports.createFont(await ports.readBytes(url));
-    ports.fonts.add(font);
-    await font.load();
-    if (font.status !== 'loaded' || !ports.fonts.has(font)
-      || !ports.fonts.check("700 16px 'Cot UI'", '0123456789')) throw new Error('Material font unavailable');
-    return true;
-  } catch {
-    if (font) { try { ports.fonts.delete(font); } catch { /* failed realm will be terminated */ } }
-    return false;
-  }
-}
-
 interface MaterialPainterWorkerPorts {
-  initialize(fontUrl: string): Promise<boolean>;
+  initialize(): boolean;
   paint(request: MaterialPainterRequest): MaterialPainterResult;
   post(reply: MaterialPainterReply, transfer: ArrayBuffer[]): void;
 }
@@ -68,7 +47,7 @@ export function createMaterialPainterWorkerHandler(ports: MaterialPainterWorkerP
     if (busy) { reject(data.requestId); return; }
     busy = true;
     try {
-      if (!await ports.initialize(data.fontUrl)) throw new Error('Material worker unavailable');
+      if (!ports.initialize()) throw new Error('Material worker unavailable');
       const result = ports.paint(data.request);
       if (!isMaterialPainterResult(result, data.request)) throw new Error('Material worker result invalid');
       const transfer: ArrayBuffer[] = [];
@@ -83,37 +62,19 @@ export function createMaterialPainterWorkerHandler(ports: MaterialPainterWorkerP
 }
 
 interface PainterWorkerScope {
-  fonts: FontFaceSet;
   onmessage: ((event: MessageEvent<RuntimeValue>) => void) | null;
   postMessage(reply: MaterialPainterReply, transfer: ArrayBuffer[]): void;
 }
 function isPainterWorkerScope(value: RuntimeValue): value is PainterWorkerScope {
   return value !== null && typeof value === 'object' && 'postMessage' in value
-    && typeof value.postMessage === 'function' && 'onmessage' in value && 'fonts' in value;
+    && typeof value.postMessage === 'function' && 'onmessage' in value;
 }
 function nativeWorkerSupported(): boolean {
-  return typeof OffscreenCanvas === 'function' && typeof FontFace === 'function'
-    && typeof Path2D === 'function' && typeof DOMMatrix === 'function' && typeof fetch === 'function';
+  return typeof OffscreenCanvas === 'function' && typeof Path2D === 'function' && typeof DOMMatrix === 'function';
 }
 function startNativeWorker(scope: PainterWorkerScope): void {
-  let ready: Promise<boolean> | null = null;
-  let fontOwner: string | null = null;
   const handler = createMaterialPainterWorkerHandler({
-    initialize: fontUrl => {
-      if (!nativeWorkerSupported() || (fontOwner !== null && fontOwner !== fontUrl)) return Promise.resolve(false);
-      fontOwner = fontUrl;
-      ready ??= loadMaterialPainterFont(fontUrl, {
-        fonts: scope.fonts,
-        readBytes: async url => {
-          const response = await fetch(url);
-          if (!response.ok) throw new Error('Material font download failed');
-          return response.arrayBuffer();
-        },
-        createFont: bytes => new FontFace('Cot UI', bytes,
-          { weight: '700 900', style: 'normal', display: 'optional' }),
-      });
-      return ready;
-    },
+    initialize: nativeWorkerSupported,
     paint: request => paintMaterialBase(request, (width, height) => new OffscreenCanvas(width, height)),
     post: (reply, transfer) => scope.postMessage(reply, transfer),
   });

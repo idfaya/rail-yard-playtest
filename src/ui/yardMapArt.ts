@@ -35,3 +35,11 @@ ${tiles}
   art = `data:image/svg+xml;base64,${btoa(svg)}`;
   return art;
 }
+
+let minimap: string | undefined;
+export function yardMinimapArtUrl(): string {
+  if (minimap) return minimap;
+  const tiles = YARD_ROWS.map((row, z) => Array.from(row, (tile, x) => tileSvg(tile, x, z)).join('')).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LEFT} ${TOP} ${BOARD_SIZE} ${BOARD_SIZE}">${tiles}</svg>`;
+  return minimap = `data:image/svg+xml;base64,${btoa(svg)}`;
+}

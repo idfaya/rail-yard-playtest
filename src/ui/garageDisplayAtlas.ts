@@ -121,31 +121,32 @@ export function onGarageDisplayAtlasReady(listener: () => void): () => void {
   return () => readyListeners.delete(listener);
 }
 
-function loadTexture(url: string, options: { width: number; height: number }): Promise<THREE.Texture> {
-  const finish = (texture: THREE.Texture): THREE.Texture => {
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.generateMipmaps = true;
-    texture.wrapS = THREE.ClampToEdgeWrapping;
-    texture.wrapT = THREE.ClampToEdgeWrapping;
-    texture.needsUpdate = true;
-    return texture;
-  };
-  if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
-    return fetch(url)
-      .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(`display atlas ${response.status}`))))
-      .then((blob) => createImageBitmap(blob, {
-        resizeWidth: options.width, resizeHeight: options.height, resizeQuality: 'high',
-        imageOrientation: 'flipY', premultiplyAlpha: 'none',
-      }))
-      .then((bitmap) => {
-        const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
-        texture.flipY = false; // flipped at decode
-        return finish(texture);
-      });
+function paintAtlas(width: number, height: number, luminous: boolean): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const paint = canvas.getContext('2d');
+  if (!paint) return placeholders()[luminous ? 'emissive' : 'albedo'];
+  const sx = width / manifest.width;
+  const sy = height / manifest.height;
+  for (const [name, entry] of Object.entries(rects)) {
+    const [px, py, pw, ph] = entry.px;
+    const x = px * sx, y = py * sy, w = pw * sx, h = ph * sy;
+    if (luminous && entry.kind !== 'lit') continue;
+    if (/^(map|still|brand|plate|board|light|sign)\./.test(name) || luminous) {
+      paint.fillStyle = luminous ? '#8d6d3e' : '#252d31';
+      paint.fillRect(x, y, w, h);
+      const label = name.split('.').at(-1)?.replaceAll('_', ' ').toUpperCase() ?? '';
+      paint.font = `bold ${Math.max(6, Math.min(h * 0.29, w / Math.max(4, label.length)))}px sans-serif`;
+      paint.fillStyle = luminous ? '#c69f60' : '#bfa478';
+      paint.textAlign = 'center';
+      paint.textBaseline = 'middle';
+      paint.fillText(label, x + w / 2, y + h / 2, w * 0.9);
+    }
   }
-  return new THREE.TextureLoader().loadAsync(url).then(finish);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
 }
 
 /** A phone decodes the atlas at half size (the device tier the engine measured at boot). */
@@ -163,8 +164,8 @@ export function ensureGarageDisplayAtlas({ anisotropy = 4, lowTier = garageDispl
   status = 'loading';
   const scale = lowTier ? 0.5 : 1;
   Promise.all([
-    loadTexture(manifest.url, { width: manifest.width * scale, height: manifest.height * scale }),
-    loadTexture(manifest.emissiveUrl, { width: manifest.emissiveWidth * scale, height: manifest.emissiveHeight * scale }),
+    paintAtlas(manifest.width * scale, manifest.height * scale, false),
+    paintAtlas(manifest.emissiveWidth * scale, manifest.emissiveHeight * scale, true),
   ]).then(([albedoTexture, emissiveTexture]) => {
     albedoTexture.anisotropy = Math.min(8, anisotropy);
     albedoTexture.name = 'garage-display-atlas';

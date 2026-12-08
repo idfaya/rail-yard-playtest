@@ -12,7 +12,7 @@ import { segmented, wireRoving } from './components/components.ts';
 import { TECHNICAL_LEGENDS, type TechnicalKind } from './technicalDiagramLegend.ts';
 import { spreadBadges, technicalLabelText } from './technicalDiagramLabels.ts';
 import {
-  numberedElements, parseTechnicalDrawing, technicalDrawingUrl, technicalPlateUrl, TECHNICAL_KINDS, TECHNICAL_VIEWS,
+  numberedElements, parseTechnicalDrawing, technicalPlateUrl, TECHNICAL_KINDS, TECHNICAL_VIEWS,
   type TechnicalDrawingData, type TechnicalDrawingElement, type TechnicalView,
 } from './technicalDrawingData.ts';
 
@@ -53,20 +53,9 @@ const VIEW_LABEL: Readonly<Record<TechnicalView, string>> = {
 };
 const SVG = 'http://www.w3.org/2000/svg';
 
-const drawings = new Map<string, Promise<TechnicalDrawingData>>();
-/** A tank's drawing data, fetched once a page. */
-export function loadTechnicalDrawing(id: string, base = '/icons/'): Promise<TechnicalDrawingData> {
-  const cacheKey = `${base}${id}`;
-  let pending = drawings.get(cacheKey);
-  if (!pending) {
-    pending = fetch(technicalDrawingUrl(id, base)).then((response) => {
-      if (!response.ok) throw new Error(`technical drawing ${id}: HTTP ${response.status}`);
-      return response.json();
-    }).then((value) => parseTechnicalDrawing(value, id));
-    pending.catch(() => drawings.delete(cacheKey));
-    drawings.set(cacheKey, pending);
-  }
-  return pending;
+export async function loadTechnicalDrawing(id: string, _base = '/icons/'): Promise<TechnicalDrawingData> {
+  const { YARD_DRAWING } = await import('./yardTechnicalData.ts');
+  return parseTechnicalDrawing(YARD_DRAWING, id);
 }
 
 let sheet: Promise<unknown> | null = null;

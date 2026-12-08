@@ -12,7 +12,6 @@
     "test": "node src/world/brickYard.selftest.mjs && node src/game/soloBattleLoadingRuntime.selftest.mjs"
   },
   "dependencies": {
-    "flag-icons": "7.5.0",
     "three": "0.185.1"
   },
   "devDependencies": {

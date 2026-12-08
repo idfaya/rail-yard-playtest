@@ -1,3 +1,4 @@
+import { installYardRadioCaptions } from './ui/yardRadioCaptions.ts';
 import './ui/richTooltip.css';
 import { createVehicleGroundSampler } from './world/vehicleGroundSampler.ts';
 import './ui/battleUiVisibility.css';
@@ -712,6 +713,7 @@ const devTrace = traceRequested
   : null;
 const bus = createBus(devTrace ? (ev, payload) => devTrace.event(ev, payload) : null);
 installBattleRecords(bus);
+installYardRadioCaptions(bus);
 installCampaignProgress(bus); // campaign slice 4 (2026-09-12): Frontline Assault sorties persist locally
 const game: MainGameState = createGameState<
   MainEntity,

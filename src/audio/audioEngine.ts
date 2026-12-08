@@ -427,8 +427,7 @@ let interfaceSeeding: Promise<void> | null = null;
  * with no audio device: the engine built at the first press starts with these sounds ready, so a click is never late.
  */
 export function prepareInterfaceSounds(): Promise<void> {
-  const base = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
-  interfaceSeeding ??= predecodeAssets(INTERFACE_PRESS, { base }).then((seed) => { interfaceSeed = seed; }, () => {});
+  interfaceSeeding ??= predecodeAssets(INTERFACE_PRESS).then((seed) => { interfaceSeed = seed; }, () => {});
   return interfaceSeeding;
 }
 
@@ -2240,8 +2239,7 @@ export function createAudio({
     if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
     if (mixer) return;
     mixer = createMixer({ context: ctx, reverb: budget.reverb, channelVolumes: chan, masterVolume, muted });
-    const base = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
-    library = createAssetLibrary({ context: ctx, base, lowMemory: tier === 'mobile', maxDecodedMb: budget.maxDecodedMb, maxVariants: budget.maxVariants,
+    library = createAssetLibrary({ lowMemory: tier === 'mobile', maxDecodedMb: budget.maxDecodedMb, maxVariants: budget.maxVariants,
       seed: interfaceSeed });
     pool = createVoicePool({ mixer, library, random, budget: budget.voices, reverb: budget.reverb });
     pool.setOcclusionProbe((x, y, z) => occlusionAt(x, y, z));
