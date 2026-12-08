@@ -889,7 +889,7 @@ export function createGarage(opts: GarageOptions): GarageRuntime {
   // (short or narrow layouts, battle): its loop pauses, then is released.
   const featuredPanel = (() => {
     const col = root.querySelector<HTMLElement>('.cot-leftcol');
-    if (!col || !FEATURED_SHOTS.length) return null;
+    if (import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1' || !col || !FEATURED_SHOTS.length) return null;
     const panel = document.createElement('div');
     panel.className = 'cot-featured';
     // the take names itself by its pictures and caption; the region keeps the gallery's name for assistive technology

@@ -87,6 +87,7 @@ let mapLqip: Readonly<Record<string, string>> | null = null;
 let mapLqipLoad: Promise<void> | null = null;
 /** Load the placeholder chunk (once; a failed fetch may be retried by a later call). */
 export function primeMapLqip(): Promise<void> {
+  if (import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1') return Promise.resolve();
   mapLqipLoad ??= import('./mapLqip.ts').then((module) => { mapLqip = module.MAP_LQIP; }, () => { mapLqipLoad = null; });
   return mapLqipLoad;
 }
