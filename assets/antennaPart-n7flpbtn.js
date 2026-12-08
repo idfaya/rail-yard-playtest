@@ -1,0 +1,1 @@
+function e(e){return e.userData.seatRole=`antenna`,e}export{e as t};

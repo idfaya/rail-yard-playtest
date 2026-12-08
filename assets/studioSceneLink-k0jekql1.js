@@ -1,0 +1,1 @@
+function e(e){if(typeof e!=`string`)return null;let t=e.trim();return!t.startsWith(`/`)||t.startsWith(`//`)||t.includes(`\\`)||t.includes(`..`)||!/^\/[\w./-]+\.json$/.test(t)?null:t}export{e as t};

@@ -1,0 +1,1 @@
+var e=Object.freeze({bmp3m_dragun125:{v:.025,o:[-1.605,.3966,-3.5994],t:[0,1.8,-1.08],g:[0,2.03265,.387]}});export{e as INTERIOR_FILLS};

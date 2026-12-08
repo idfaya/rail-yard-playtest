@@ -1,0 +1,1 @@
+export{f as recheckCustomTeamColours}from"./accessibilitySettings-dfyjtp11.js";

@@ -1,0 +1,1 @@
+import{Tt as e}from"./decorations-kwxja53n.js";import{r as t}from"./vehicleAuxiliaryGeometry-k9rgdycl.js";function n(n,r,i,a,o){let s=t(e(n,r,o)),c=e(i,a,o);return c.translate(0,0,r/2),{body:s,cap:c}}export{n as t};

@@ -1,0 +1,1 @@
+var e=Object.freeze({USA:`us`,Germany:`de`,USSR:`ru`,Russia:`ru`,"USSR/Russia":`ru`,UK:`gb`,France:`fr`,China:`cn`,Israel:`il`,Italy:`it`,Japan:`jp`,Poland:`pl`,"South Korea":`kr`,Sweden:`se`,Denmark:`dk`,Ukraine:`ua`,Canada:`ca`,"South Africa":`za`,Australia:`au`,Brazil:`br`,Community:`xx`});function t(t){return e[t]||`xx`}export{t};

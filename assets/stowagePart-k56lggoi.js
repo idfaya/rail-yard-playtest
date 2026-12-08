@@ -1,0 +1,1 @@
+function e(e,t=`stowage`){return e.userData.stowage=t,e}export{e as t};

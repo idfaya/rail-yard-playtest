@@ -1,0 +1,1 @@
+import{Pt as e}from"./fleetLayouts-cpkajzji.js";import{t}from"./challenger1XSupplied-jsocf837.js";Object.freeze({challenger1_mk3:e});var n=Object.freeze({challenger1_mk3:{build:t}});export{n as CHALLENGER1_X_PROFILES};

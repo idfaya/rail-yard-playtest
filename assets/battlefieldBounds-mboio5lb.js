@@ -1,0 +1,1 @@
+function e(e,t,n){return e<t?t:e>n?n:e}function t(t,n,r,i,a,o,s,c,l,u=470){let d=Math.abs(r)*s+Math.abs(a)*c,f=Math.abs(i)*s+Math.abs(o)*c,p=Math.max(0,u-d),m=Math.max(0,u-f),h=e(t,-p,p),g=e(n,-m,m),_=h-t,v=g-n;return l.x+=_,l.z+=v,_!==0||v!==0}export{t};

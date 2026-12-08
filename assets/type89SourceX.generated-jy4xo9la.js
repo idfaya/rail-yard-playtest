@@ -1,0 +1,1 @@
+var e=Object.freeze({type89:{v:.025,o:[-1.657771,.405,-3.415],t:[.08,1.8,-.82],g:[.08,2.095,.38],turret:`KAA5AHgAKAA5AHgAYgA5AHgAYgA5AHgA`}});export{e as INTERIOR_FILLS};

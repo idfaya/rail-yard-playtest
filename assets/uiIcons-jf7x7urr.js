@@ -1,0 +1,1 @@
+import{n as e,r as t,t as n}from"./icon-nu711v47.js";var r=Object.freeze({tick:`check`}),i=e=>r[e]??e;function a(e,t=24,r=`currentColor`,a=``){return e?n(i(e),{size:t,color:r,className:a}):``}function o(t,n,r,a,o=``){return t?e(i(t),n,r,a,o):``}function s(){return[...t,...Object.keys(r)]}export{o as n,a as r,s as t};

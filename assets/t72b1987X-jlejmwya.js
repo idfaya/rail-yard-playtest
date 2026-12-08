@@ -1,0 +1,1 @@
+export{n as T72B1987_X_PROFILES}from"./t72b1987X-brkvn5pl.js";

@@ -1,0 +1,1 @@
+export{n as TYPE90_X_PROFILES}from"./type90X-nvvfrzn2.js";

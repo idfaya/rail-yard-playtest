@@ -1,0 +1,1 @@
+export{t as UK_PROFILES}from"./uk-ouf2ti10.js";

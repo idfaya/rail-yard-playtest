@@ -1,0 +1,1 @@
+export{t as auxiliaryCapabilities}from"./auxiliaryInventory-ldypyov0.js";

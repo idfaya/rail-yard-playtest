@@ -1,0 +1,1 @@
+function e(e){return!!e.bot&&!e.isPlayer}export{e as t};

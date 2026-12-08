@@ -1,0 +1,1 @@
+import{i as e}from"./fonts-czojaxa9.js";var t=e,n=`var(--font-mono)`,r=null;function i(){return r||(typeof document>`u`||!document.fonts?.load?(r=Promise.resolve(),r):(r=Promise.all([600,700].map(e=>document.fonts.load(`${e} 32px 'Cot UI'`).catch(()=>null))).then(()=>void 0),r))}export{n,i as r,t};

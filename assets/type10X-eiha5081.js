@@ -1,0 +1,1 @@
+export{r as TYPE10_X_PROFILES}from"./type10X-ddaxucpg.js";

@@ -1,0 +1,1 @@
+function e(e,t,n,r,i,a,o=1){return 1+(Math.sqrt(1+(e*r)**2+(t*i)**2+(n*a)**2)-1)*o}export{e as t};

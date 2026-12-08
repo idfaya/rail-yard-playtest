@@ -1,0 +1,1 @@
+var e=Object.freeze({done:!0,value:void 0}),t=Object.freeze({next:()=>e,[Symbol.iterator](){return this}});function*n(e){yield e}function r(e,r){return e?n(r):t}function i(e){let t=e.next();for(;!t.done;)t=e.next();return t.value}function a(e,t){return Object.assign(e,{buildSteps:t})}function o(e){return a((...t)=>i(e(...t)),e)}export{a as i,o as n,r,i as t};

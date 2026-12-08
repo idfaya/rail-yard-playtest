@@ -1,0 +1,1 @@
+var e=(e,t,n,r,i,a,o,s=null)=>({name:e,type:t,caliberMm:n,pen100Mm:r,pen1000Mm:i,dmg:a,velocityMps:o,moduleDmg:n,tracer:t,...s||{}});export{e as t};
