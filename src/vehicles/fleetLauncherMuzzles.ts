@@ -1,0 +1,64 @@
+import type { FleetTankSpec } from './specContracts.ts';
+import type { LauncherMuzzle } from '../sim/launcherPolicy.ts';
+
+import * as detMath from '../sim/detMath.ts';
+// Terminal centers measured from the native builders, in final metre frames.
+// These are launch exits, never spare tubes, smoke dispensers or cannon bores.
+// Batteries with authored layouts keep their existing shared geometry datums.
+function turret(x: number, y: number, z: number, pitch = 0, yaw = 0): LauncherMuzzle {
+  return { x, y, z, frame: 'turret', pitch, yaw };
+}
+function mouth(x: number, y: number, z: number): LauncherMuzzle { return { x, y, z }; }
+// 2026-10-21: the TOW collars' mouths on the flat-fronted pod (modern3.ts), 8.5 cm ahead of the old sloped face.
+const bradley = [mouth(-.97, .04, .23), mouth(-.97, -.20, .23)];
+const mounts: Readonly<Record<string, readonly LauncherMuzzle[]>> = {
+  m2a2_bradley: bradley,
+  ua_m2a3_bradley: bradley,
+  bmp2: [turret(.06, .655 + .025 * detMath.sin(.02), .155 + .025 * detMath.cos(.02), .02)],
+  spz_puma: [mouth(1.19, -.02, .465), mouth(1.41, -.02, .465)],
+  puma_s1: [-.1005,.1005].map(dx => mouth(1.366+dx,-.0462,.7294)),
+  borsuk: [.545,.795].map(y => turret(1.34,y,.91)),
+  // 2026-10-21: the Jyu-MAT canister collars stand 4 cm proud of the duct front (profiles/type89SourceX.ts).
+  type89: [-1,1].map(side => turret(side*1.25,.63,.40)),
+  spz_wotan: [.36, .59].map(y => turret(-1.02 * .9, y * .9, .839 * .9)),
+  raiju_ifv: [-1, 1].flatMap(s => [.32, .56].map(y => turret(s * 1.39 * .9, y * .9, .7175 * .9))),
+  cv90_mk4_concept: [.42, .70].map(y => turret(-1.20 * .9, y * .9, .68 * .9)),
+  hayate_ifv: [-1, 1].map(s => turret(s * .92, .385 + .02 * detMath.sin(.14), .285 + .02 * detMath.cos(.14), .14)),
+  fv510_milan: [turret(.56 * 1.1, (.92 + .0125 * detMath.sin(.04)) * 1.1 * .84,
+    (.927 + .0125 * detMath.cos(.04)) * 1.1, detMath.atan(detMath.tan(.04) * .84))],
+  bmpt_terminator2: [-1, 1].flatMap(s => [.335, .575].map(y => turret(s * (.93 + .011 * detMath.sin(.035)), y, .668 + .011 * detMath.cos(.035), 0, s * .035))),
+  bwp1: [turret(.28, 1.11, .76)],
+  marder1a3: [turret(.55, .92, .445)],
+  // 2026-10-21: the TOW collar mouths of the rebuilt pack (profiles/afvFamily.ts addM3A3Turret), final datums.
+  m3a3_bradley: [-1, 1].map(s => turret(-.91, .6626 + s * .0949, .3633 - s * .0047, .05)),
+  upior: [turret(1.10, .37, .83)],
+  // 267: the frangible discs on the two armoured Ataka boxes' front covers (profiles/bmptT90Station.ts), 2 x 2 a box
+  bmpt_t90: [-1, 1].flatMap(s => [.85, 1.05].flatMap(x => [.77, .93].map(y => turret(s * x, y, 1.695)))),
+  // Preserve the source battery's left-to-right, lower/upper firing order.
+  aft10: [-1.035, -.505, .505, 1.035].flatMap(x => [0, 1].map(r => ({ ...mouth(x, -.025 + r * .475, 1.244), covered: true }))),
+};
+
+/** Install after donor/spec synchronization, without loading visual builders. */
+export function applyFleetLauncherMuzzles(spec: FleetTankSpec): void {
+  let tips = mounts[spec.id];
+  const [px, py, pz] = spec.armor.turretPivot;
+  const world = (x: number, y: number, z: number, pitch = 0): LauncherMuzzle => turret(x - px, y - py, z - pz, pitch);
+  if (spec.id === 'warrior_tes_h') tips = [world(-.64, 2.955, .482)];
+  if (spec.id === 'cv90_mk4') tips = [-1.0525, -1.3769].map(x => world(x, 2.275 + .007 * detMath.sin(.085), .303 + .007 * detMath.cos(.085), .085));
+  if (spec.id === 'k21') {
+    const angle = Math.PI / 9;
+    // Front of the housing's two apertures, in its measured 20-degree frame.
+    tips = [2.71787735, 2.90094968].map(v => world(1.254325 - .01195,
+      v * detMath.cos(angle) + .4243 * detMath.sin(angle) - .0138,
+      -v * detMath.sin(angle) + .4243 * detMath.cos(angle), angle));
+  }
+  if (spec.id === 'kurganets25') {
+    tips = [
+      ...[-1, 1].flatMap(s => [1.281, 1.474].map(x => ({ ...world(s * x, 2.869, -.698), shellSlots: [1] }))),
+      // the rear-roof launcher's eight Bulat mouths, the container's measured exits (epokhaTurret.ts)
+      ...([[3.291, [.526, .628, .732]], [3.463, [.479, .580, .686, .789, .893]]] as const)
+        .flatMap(([y, xs]) => xs.map(x => ({ ...world(x, y, -2.4075), shellSlots: [2] }))),
+    ];
+  }
+  if (tips) spec.gun.launcherMuzzles = tips.map(tip => ({ ...tip, ...(tip.shellSlots ? { shellSlots: [...tip.shellSlots] } : {}) }));
+}

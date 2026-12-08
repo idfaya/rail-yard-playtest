@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { Vector3 } from 'three';
+import { YARD_BOARD_HALF_M, YARD_BRICK_SECTION_HEIGHT_M, YARD_CELL_M, YARD_DEPLOYMENT, YARD_HQ, YARD_ROWS, planYardRoute, yardCellAt, yardTileCenter } from '../sim/brickYardLayout.ts';
+import { BRICK_YARD_HALF_EXTENT_M, brickYardRuleset } from '../sim/matchRuleset.ts';
+import { createBrickYardBoard } from './brickYardBoard.ts';
+import { createObstacleGrid, nearestColliderHitAlongRay } from './collision.ts';
+
+assert.equal(YARD_ROWS.length, 13);
+assert.ok(YARD_ROWS.every(row => row.length === 13));
+assert.equal(2 * BRICK_YARD_HALF_EXTENT_M, 512);
+assert.equal(brickYardRuleset().yardDefense.playableHalfExtentM, YARD_BOARD_HALF_M);
+const board = createBrickYardBoard(() => 0);
+const query = createObstacleGrid(board.colliders);
+function hitBetween(a, b, height = 2.05) {
+  const from = new Vector3(a.x, height, a.z);
+  const delta = new Vector3(b.x, height, b.z).sub(from);
+  return nearestColliderHitAlongRay(query, from, delta.clone().normalize(), delta.length(),
+    new Vector3(), { distance: Infinity, record: null }, []).record;
+}
+const wall = hitBetween(YARD_DEPLOYMENT.alpha[0], YARD_DEPLOYMENT.bravo[1]);
+assert.equal(wall?.kind, 'wallstone', 'a standing brick block occludes the first view toward the enemy');
+assert.equal(wall.max[1], 4.5, 'the lower wall section is 4.5 metres high');
+const crossStart = yardTileCenter(7, 6), crossEnd = yardTileCenter(9, 6);
+function tileBricks(col, row) {
+  const { x, z } = yardTileCenter(col, row);
+  return board.colliders.filter(r => r.kind === 'wallstone'
+    && r.min[0] >= x - YARD_CELL_M / 2 && r.max[0] <= x + YARD_CELL_M / 2
+    && r.min[2] >= z - YARD_CELL_M / 2 && r.max[2] <= z + YARD_CELL_M / 2);
+}
+const pieces = tileBricks(8, 6);
+assert.equal(pieces.length, 4, 'two width segments times two height segments');
+assert.ok(pieces.every(r => r.max[0] - r.min[0] === YARD_CELL_M / 2
+  && r.max[1] - r.min[1] === YARD_BRICK_SECTION_HEIGHT_M
+  && r.max[2] - r.min[2] === YARD_CELL_M));
+assert.deepEqual(pieces.map(r => r.max[1]), [4.5, 9, 4.5, 9]);
+assert.equal(tileBricks(3, 11).length, 3, 'a tile may use a one-level column beside a two-level column');
+assert.equal(tileBricks(10, 9).length, 2, 'one side can be left open for a half-width placement');
+
+const nearLower = hitBetween(crossStart, crossEnd, 2.05);
+const nearUpper = hitBetween(crossStart, crossEnd, 7);
+const farUpper = hitBetween(crossEnd, crossStart, 7);
+assert.equal(nearLower.min[1], 0);
+assert.equal(nearUpper.min[1], 4.5);
+assert.notEqual(nearUpper, farUpper, 'a ray enters a different width segment from the other side');
+assert.equal(board.crush(nearLower, 'ram'), false);
+assert.equal(board.crush(nearLower, 'shell'), true);
+assert.equal(nearUpper.min[1], 0, 'the undamaged upper segment settles into its own lower section');
+assert.equal(nearUpper.max[1], 4.5);
+assert.equal(hitBetween(crossStart, crossEnd, 2.05), nearUpper, 'the settled section still blocks sight');
+assert.equal(hitBetween(crossStart, crossEnd, 7), farUpper, 'high sight opens for that half only');
+assert.equal(board.crush(nearUpper, 'shell'), true);
+assert.equal(board.opened(8, 6), false);
+assert.equal(board.crush(farUpper, 'shell'), true, 'the far upper section can also be hit first');
+const farLower = hitBetween(crossEnd, crossStart, 2.05);
+assert.equal(farLower.min[1], 0);
+assert.equal(board.crush(farLower, 'shell'), true);
+assert.equal(board.opened(8, 6), true);
+assert.equal(hitBetween(crossStart, crossEnd), null, 'destroying all four opens the same ballistic sightline');
+assert.equal(planYardRoute(crossStart, crossEnd, board.opened).length, 2);
+board.reset();
+assert.equal(board.opened(8, 6), false);
+assert.equal(hitBetween(crossStart, crossEnd, 7), nearUpper, 'rematch returns the upper section to its original height');
+assert.equal(nearUpper.max[1], 9);
+assert.ok(board.obstacles.some(r => r.kind === 'yard-water'));
+assert.ok(!board.colliders.some(r => r.kind === 'yard-water'));
+assert.equal(board.crush(board.colliders.find(r => r.kind === 'yard-steel'), 'shell'), false);
+assert.ok(board.obstacles.some(r => r.kind === 'yard-hq'));
+assert.ok(board.concealers.length > 0);
+for (const start of YARD_DEPLOYMENT.bravo) {
+  const route = planYardRoute(start, YARD_HQ, board.opened);
+  assert.ok(route.length > 9, 'each entrance has a connected route through the maze');
+  assert.deepEqual(yardCellAt(...route.at(-1)), [6, 10]);
+}
+board.dispose();
+console.log('brickYard.selftest: tile navigation, shared ray occlusion, independent width and height segments, steel, water, concealment and rematch');

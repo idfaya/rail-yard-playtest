@@ -1,0 +1,891 @@
+/**
+ * Message codec. `encodeMessage` throws WireError on invalid producer input;
+ * `decodeMessage` never throws: every malformed, truncated, oversized or
+ * out-of-range frame comes back as a typed rejection.
+ */
+import { ByteReader, ByteWriter, WireError, toUint8Array } from './bytes.ts';
+import { readDestructionEntries, writeDestructionEntries } from './destructionLog.ts';
+import { readDestroyedSet, writeDestroyedSet } from './destroyedSet.ts';
+import { encodeEventPayload, readEventPayload } from './eventPayload.ts';
+import {
+  CLOSE_REASON, EVENT_KIND_NAMES, EVENT_KIND_OTHER, MAX_BUILD_BYTES, MAX_CHAT_BYTES,
+  MAX_CONTROLS_PER_INPUT, MAX_DETAIL_BYTES, MAX_ENTITIES, MAX_EVENTS_PER_MESSAGE,
+  MAX_EVENT_JSON_BYTES, MAX_ID_BYTES, MAX_MESSAGE_BYTES, MAX_MODE_STATE_JSON_BYTES, MAX_MOVEMENT_VALUES,
+  MAX_NAME_BYTES, MAX_REASON_BYTES, MAX_RULESET_JSON_BYTES, MAX_SEATS, MAX_SHELLS, MAX_TOKEN_BYTES,
+  MESSAGE_TYPE, NO_SEAT, NO_TICK, SHELL_TYPE_OTHER, SHELL_TYPE_NAMES, SNAPSHOT_FLAGS,
+  VIEWER_EQUIPMENT, VIEWER_MODULES, WIRE_VERSION,
+} from './constants.ts';
+import type { CloseReasonId, PhaseId, TeamId, VerdictId } from './constants.ts';
+import type {
+  ChatMessage, CloseMessage, ControlFrame, EntityRow, EntityRowPatch, ErrorMessage, EventMessage,
+  HelloMessage, InputMessage, LeaveMessage, PingMessage, PongMessage, ResumeHintMessage, RosterEntry, ShellRow,
+  SnapshotAckMessage, SnapshotFrame, SnapshotMeta, SnapshotPacket, ViewerState, WelcomeMessage,
+  WireEvent, WireMessage,
+} from './messages.ts';
+import {
+  applyEntityRowPatch, diffEntityRow, readEntityRowPatch, writeEntityRowDelta, writeEntityRowPatch,
+} from './rows.ts';
+
+export type DecodeResult =
+  | { ok: true; message: WireMessage; bytes: number }
+  | { ok: false; error: WireError; bytes: number };
+
+const CLOSE_REASON_MAX = Math.max(...Object.values(CLOSE_REASON));
+const EVENT_KIND_INDEX = new Map<string, number>(EVENT_KIND_NAMES.map((name, index) => [name, index]));
+const SHELL_TYPE_INDEX = new Map<string, number>(SHELL_TYPE_NAMES.map((name, index) => [name, index]));
+const sharedWriter = new ByteWriter(2048);
+
+function reason(value: number): CloseReasonId {
+  if (!Number.isInteger(value) || value < 0 || value > CLOSE_REASON_MAX) {
+    throw new WireError('range', `close reason out of range: ${value}`);
+  }
+  return value as CloseReasonId;
+}
+
+function tickOrNone(value: number): number {
+  if (value === NO_TICK) return NO_TICK;
+  if (!Number.isInteger(value) || value < 0 || value >= NO_TICK) throw new WireError('range', `tick out of range: ${value}`);
+  return value;
+}
+
+function header(writer: ByteWriter, type: number): void {
+  writer.u8(WIRE_VERSION);
+  writer.u8(type);
+}
+
+// ---------------------------------------------------------------- encoders
+
+function writeHello(writer: ByteWriter, message: HelloMessage): void {
+  writer.u16(message.protocolVersion);
+  writer.u32(message.capabilities);
+  writer.string(message.token, MAX_TOKEN_BYTES);
+  writer.string(message.clientBuild, MAX_BUILD_BYTES);
+}
+
+function writeControl(writer: ByteWriter, control: ControlFrame): void {
+  writer.i8(control.throttle);
+  writer.i8(control.steer);
+  if (control.flags > 7) throw new WireError('range', 'control flags exceed three bits');
+  writer.u8(control.flags);
+  writer.u16(control.aimYaw);
+  writer.i16(control.aimPitch);
+  writer.u16(control.aimDistance);
+  if (control.shellSlot > 2) throw new WireError('range', 'shell slot must be 0..2');
+  writer.u8(control.shellSlot);
+  writer.u16(control.fireSeq);
+  writer.u16(control.actionSeq);
+  if (control.actionBits > 0x1fff) throw new WireError('range', 'action bits exceed thirteen bits');
+  writer.u16(control.actionBits);
+}
+
+function writeInput(writer: ByteWriter, message: InputMessage): void {
+  if (message.controls.length < 1 || message.controls.length > MAX_CONTROLS_PER_INPUT) {
+    throw new WireError('too_many', `input frames carry 1..${MAX_CONTROLS_PER_INPUT} controls`);
+  }
+  writer.u32(tickOrNone(message.clientTick));
+  writer.u32(tickOrNone(message.snapshotAckTick));
+  writer.u8(message.interpDelayMs);
+  writer.u8(message.controls.length);
+  for (const control of message.controls) writeControl(writer, control);
+}
+
+function writeRoster(writer: ByteWriter, roster: RosterEntry[]): void {
+  if (roster.length > MAX_ENTITIES) throw new WireError('too_many', 'roster exceeds MAX_ENTITIES');
+  writer.u8(roster.length);
+  const seen = new Set<number>();
+  for (const entry of roster) {
+    if (entry.entityId < 1 || entry.entityId > MAX_ENTITIES || seen.has(entry.entityId)) {
+      throw new WireError('invalid_message', `roster entity id invalid or duplicated: ${entry.entityId}`);
+    }
+    seen.add(entry.entityId);
+    if (entry.seat !== NO_SEAT && entry.seat >= MAX_SEATS) throw new WireError('range', 'roster seat out of range');
+    writer.u8(entry.entityId);
+    writer.u8(entry.seat);
+    writer.u8(entry.team);
+    writer.u8((entry.bot ? 1 : 0) | (entry.connected ? 2 : 0));
+    writer.string(entry.playerId, MAX_ID_BYTES);
+    writer.string(entry.name, MAX_NAME_BYTES);
+    writer.string(entry.specId, MAX_ID_BYTES);
+  }
+}
+
+function writeWelcome(writer: ByteWriter, message: WelcomeMessage): void {
+  writer.u16(message.protocolVersion);
+  writer.u8(message.tickHz);
+  writer.u8(message.snapshotHz);
+  writer.u8(message.seat);
+  writer.u8(message.entityId);
+  writer.u8(message.team);
+  writer.u32(message.serverTick);
+  writer.u32(message.serverTimeMs);
+  writer.u32(message.seed);
+  writer.u32(message.capabilities);
+  writer.string(message.roomId, MAX_ID_BYTES);
+  writer.string(message.mapId, MAX_ID_BYTES);
+  writer.string(message.mode, MAX_ID_BYTES);
+  writer.string(message.rulesetJson, MAX_RULESET_JSON_BYTES);
+  writeRoster(writer, message.roster);
+}
+
+function writeShell(writer: ByteWriter, shell: ShellRow): void {
+  writer.u16(shell.id);
+  writer.u8(shell.shooterEntityId);
+  writer.i32(shell.x); writer.i32(shell.y); writer.i32(shell.z);
+  writer.i16(shell.vx); writer.i16(shell.vy); writer.i16(shell.vz);
+  if (shell.shellType !== SHELL_TYPE_OTHER && shell.shellType >= SHELL_TYPE_NAMES.length) {
+    throw new WireError('range', 'unknown shell type index');
+  }
+  writer.u8(shell.shellType);
+  writer.u8(shell.flags);
+}
+
+/**
+ * wire 7 (2026-10-15, the MP stream): a delta's movement checkpoint names only the values that changed since its baseline's.
+ * The checkpoint grew from 45 to 63 f32 values (physics lane versions 3-8) and rode every snapshot to the seat whole —
+ * 253 bytes, two thirds of a delta, the side-by-side's host uplink 112 -> 135 kbit/s. A driving hull changes ~36 of the 63
+ * between 20 Hz snapshots, a stopped one ~20: the masked form is a ceil(count / 8)-byte mask and those values (152 / 87
+ * bytes). The version byte's high bit marks it; a keyframe, a baseline without a viewer or on another checkpoint version or
+ * length, writes every value as before.
+ */
+const MOVEMENT_MASKED = 0x80;
+
+function maskedBase(viewer: ViewerState, base: ViewerState | null): ViewerState | null {
+  return base && base.movementVersion === viewer.movementVersion && base.movementValues.length === viewer.movementValues.length ? base : null;
+}
+
+function writeViewer(writer: ByteWriter, viewer: ViewerState, baseViewer: ViewerState | null = null): void {
+  writer.u8(viewer.entityId);
+  if (viewer.modules.length !== VIEWER_MODULES.length) throw new WireError('invalid_message', 'viewer modules length');
+  let modules = 0;
+  for (let index = 0; index < VIEWER_MODULES.length; index++) {
+    const state = viewer.modules[index]!;
+    if (state < 0 || state > 2) throw new WireError('range', 'module state out of range');
+    modules |= state << (index * 2);
+  }
+  writer.u32(modules);
+  writer.u8(viewer.crewBits);
+  if (viewer.equipment.length !== VIEWER_EQUIPMENT.length) throw new WireError('invalid_message', 'viewer equipment length');
+  for (const value of viewer.equipment) writer.u16(value);
+  writer.u16(viewer.modeSpeedMultiplier);
+  writer.u16(viewer.modeGravityScale);
+  if (viewer.movementVersion < 0 || viewer.movementVersion >= MOVEMENT_MASKED) throw new WireError('range', 'movement version out of range');
+  const base = viewer.movementVersion !== 0 ? maskedBase(viewer, baseViewer) : null;
+  writer.u8(viewer.movementVersion | (base ? MOVEMENT_MASKED : 0));
+  if (viewer.movementVersion !== 0) {
+    const values = viewer.movementValues;
+    if (values.length > MAX_MOVEMENT_VALUES) throw new WireError('too_many', 'movement values');
+    writer.u16(viewer.movementFlags);
+    writer.u8(values.length);
+    if (!base) {
+      for (const value of values) writer.f32(value);
+    } else {
+      // the mask, eight values a byte (low bit first), then each value whose f32 differs from the baseline's
+      const prior = base.movementValues;
+      for (let byte = 0; byte < values.length; byte += 8) {
+        let bits = 0;
+        for (let bit = 0; bit < 8 && byte + bit < values.length; bit++) {
+          if (!Object.is(Math.fround(values[byte + bit]!), Math.fround(prior[byte + bit]!))) bits |= 1 << bit;
+        }
+        writer.u8(bits);
+      }
+      for (let index = 0; index < values.length; index++) {
+        if (!Object.is(Math.fround(values[index]!), Math.fround(prior[index]!))) writer.f32(values[index]!);
+      }
+    }
+  }
+}
+
+function writeMeta(writer: ByteWriter, meta: SnapshotMeta, hasVerdict: boolean): void {
+  writer.u8(meta.phase);
+  writer.u16(meta.countdownMs);
+  writer.u32(meta.battleTimeMs);
+  writer.u8(meta.verdict);
+  if (hasVerdict) writer.string(meta.verdictReason, MAX_REASON_BYTES);
+  writer.u32(meta.destructibleRevision);
+  writer.string(meta.smokeJson || '', 32768);
+}
+
+function writeSnapshot(writer: ByteWriter, packet: SnapshotPacket, baseline: SnapshotFrame | null): void {
+  const hasVerdict = packet.meta.verdict !== 0;
+  const destruction = packet.destruction ?? [];
+  const flags = (packet.keyframe ? SNAPSHOT_FLAGS.KEYFRAME : 0) |
+    (packet.viewer ? SNAPSHOT_FLAGS.HAS_VIEWER : 0) |
+    (packet.modeStateJson != null ? SNAPSHOT_FLAGS.HAS_MODE_STATE : 0) |
+    (hasVerdict ? SNAPSHOT_FLAGS.HAS_VERDICT : 0) |
+    (destruction.length ? SNAPSHOT_FLAGS.HAS_DESTRUCTION : 0);
+  if (!packet.keyframe && (!baseline || baseline.tick !== packet.baseTick)) {
+    throw new WireError('missing_baseline', 'delta snapshot needs its baseline frame');
+  }
+  writer.u32(tickOrNone(packet.tick));
+  writer.u32(packet.serverTimeMs);
+  writer.u8(flags);
+  writer.u32(packet.keyframe ? NO_TICK : tickOrNone(packet.baseTick));
+  writer.u32(tickOrNone(packet.ackedInputTick));
+  writer.u16(packet.ackedFireSeq);
+  writer.u16(packet.ackedActionSeq);
+  writer.i8(packet.inputMarginTicks);
+  writeMeta(writer, packet.meta, hasVerdict);
+  // wire 6 (2026-10-13): the smaller of a gap list and a bitset, never a cap a long match can pass (destroyedSet.ts)
+  writeDestroyedSet(writer, packet.destroyed);
+  if (packet.entities.length > MAX_ENTITIES) throw new WireError('too_many', 'snapshot entity rows');
+  writer.u8(packet.entities.length);
+  const baseRows = baseline ? new Map(baseline.entities.map((row) => [row.entityId, row])) : null;
+  for (const patch of packet.entities) {
+    writeEntityRowPatch(writer, patch, baseRows?.get(patch.entityId) ?? null, packet.tick);
+  }
+  if (packet.removed.length > MAX_ENTITIES) throw new WireError('too_many', 'snapshot removals');
+  writer.u8(packet.removed.length);
+  for (const entityId of packet.removed) writer.u8(entityId);
+  if (packet.shells.length > MAX_SHELLS) throw new WireError('too_many', 'snapshot shells');
+  writer.u16(packet.shells.length);
+  for (const shell of packet.shells) writeShell(writer, shell);
+  if (packet.viewer) writeViewer(writer, packet.viewer, packet.keyframe ? null : baseline?.viewer ?? null);
+  if (packet.modeStateJson != null) writer.string(packet.modeStateJson, MAX_MODE_STATE_JSON_BYTES);
+  if (destruction.length) {
+    writer.u32(packet.keyframe ? 0 : packet.destructionBase);
+    writeDestructionEntries(writer, destruction);
+  }
+}
+
+function writeResumeHint(writer: ByteWriter, message: ResumeHintMessage): void {
+  writer.u32(tickOrNone(message.tick));
+  writer.i32(message.x); writer.i32(message.y); writer.i32(message.z);
+  writer.i16(message.speed); writer.i16(message.verticalSpeed);
+  writer.u16(message.yaw); writer.u16(message.pitch); writer.u16(message.roll);
+  writer.u16(message.turretYaw); writer.u16(message.gunPitch);
+}
+
+function readResumeHint(reader: ByteReader): ResumeHintMessage {
+  const tick = tickOrNone(reader.u32());
+  if (tick === NO_TICK) throw new WireError('range', 'resume hint tick is required');
+  return {
+    type: MESSAGE_TYPE.RESUME_HINT, tick,
+    x: reader.i32(), y: reader.i32(), z: reader.i32(),
+    speed: reader.i16(), verticalSpeed: reader.i16(),
+    yaw: reader.u16(), pitch: reader.u16(), roll: reader.u16(), turretYaw: reader.u16(), gunPitch: reader.u16(),
+  };
+}
+
+function writeEvents(writer: ByteWriter, message: EventMessage): void {
+  if (message.events.length > MAX_EVENTS_PER_MESSAGE) throw new WireError('too_many', 'events per message');
+  writer.u32(tickOrNone(message.tick));
+  writer.u8(message.events.length);
+  for (const event of message.events) {
+    const known = EVENT_KIND_INDEX.get(event.kind);
+    if (known == null) {
+      writer.u8(EVENT_KIND_OTHER);
+      writer.string(event.kind, MAX_ID_BYTES);
+    } else writer.u8(known);
+    // wire 8: the payload in binary (eventPayload.ts), length-prefixed
+    const payload = event.encoded ?? encodeEventPayload(event.payload);
+    if (payload.byteLength > MAX_EVENT_JSON_BYTES) throw new WireError('bad_length', `event payload exceeds ${MAX_EVENT_JSON_BYTES} bytes`);
+    writer.varint(payload.byteLength);
+    writer.raw(payload);
+  }
+}
+
+/** Encode any message; the returned bytes are a fresh copy. */
+export function encodeMessage(message: WireMessage, baseline: SnapshotFrame | null = null): Uint8Array {
+  const writer = sharedWriter;
+  writer.reset();
+  header(writer, message.type);
+  switch (message.type) {
+    case MESSAGE_TYPE.HELLO: writeHello(writer, message); break;
+    case MESSAGE_TYPE.INPUT: writeInput(writer, message); break;
+    case MESSAGE_TYPE.SNAPSHOT_ACK: writer.u32(tickOrNone(message.tick)); break;
+    case MESSAGE_TYPE.PING: writer.u32(message.clientTimeMs); writer.u32(tickOrNone(message.snapshotAckTick)); break;
+    case MESSAGE_TYPE.CHAT: writer.string(message.text, MAX_CHAT_BYTES); break;
+    case MESSAGE_TYPE.LEAVE: writer.u8(reason(message.reason)); break;
+    case MESSAGE_TYPE.RESUME_HINT: writeResumeHint(writer, message); break;
+    case MESSAGE_TYPE.WELCOME: writeWelcome(writer, message); break;
+    case MESSAGE_TYPE.SNAPSHOT: writeSnapshot(writer, message, baseline); break;
+    case MESSAGE_TYPE.EVENT: writeEvents(writer, message); break;
+    case MESSAGE_TYPE.PONG:
+      writer.u32(message.clientTimeMs); writer.u32(message.serverTimeMs); writer.u32(tickOrNone(message.serverTick));
+      break;
+    case MESSAGE_TYPE.CLOSE:
+    case MESSAGE_TYPE.ERROR:
+      writer.u8(reason(message.reason)); writer.string(message.detail, MAX_DETAIL_BYTES);
+      break;
+    default:
+      throw new WireError('unknown_type', `cannot encode message type ${String((message as { type: unknown }).type)}`);
+  }
+  if (writer.length > MAX_MESSAGE_BYTES) throw new WireError('bad_length', `message exceeds ${MAX_MESSAGE_BYTES} bytes`);
+  return writer.toBytes();
+}
+
+// ---------------------------------------------------------------- decoders
+
+function readHello(reader: ByteReader): HelloMessage {
+  return {
+    type: MESSAGE_TYPE.HELLO,
+    protocolVersion: reader.u16(),
+    capabilities: reader.u32(),
+    token: reader.string(MAX_TOKEN_BYTES),
+    clientBuild: reader.string(MAX_BUILD_BYTES),
+  };
+}
+
+function readControl(reader: ByteReader): ControlFrame {
+  const control: ControlFrame = {
+    throttle: reader.i8(),
+    steer: reader.i8(),
+    flags: reader.u8(),
+    aimYaw: reader.u16(),
+    aimPitch: reader.i16(),
+    aimDistance: reader.u16(),
+    shellSlot: reader.u8(),
+    fireSeq: reader.u16(),
+    actionSeq: reader.u16(),
+    actionBits: reader.u16(),
+  };
+  if (control.flags > 7) throw new WireError('range', 'control flags exceed three bits');
+  if (control.shellSlot > 2) throw new WireError('range', 'shell slot must be 0..2');
+  if (control.actionBits > 0x1fff) throw new WireError('range', 'action bits exceed thirteen bits');
+  return control;
+}
+
+function readInput(reader: ByteReader): InputMessage {
+  const clientTick = tickOrNone(reader.u32());
+  if (clientTick === NO_TICK) throw new WireError('range', 'input tick is required');
+  const snapshotAckTick = tickOrNone(reader.u32());
+  const interpDelayMs = reader.u8();
+  const count = reader.u8();
+  if (count < 1 || count > MAX_CONTROLS_PER_INPUT) throw new WireError('too_many', `input frames carry 1..${MAX_CONTROLS_PER_INPUT} controls`);
+  if (clientTick < count - 1) throw new WireError('range', 'input ticks would precede tick 0');
+  const controls: ControlFrame[] = [];
+  for (let index = 0; index < count; index++) controls.push(readControl(reader));
+  return { type: MESSAGE_TYPE.INPUT, clientTick, snapshotAckTick, interpDelayMs, controls };
+}
+
+function readTeam(value: number): TeamId {
+  if (value > 2) throw new WireError('range', `team out of range: ${value}`);
+  return value as TeamId;
+}
+
+function readRoster(reader: ByteReader): RosterEntry[] {
+  const count = reader.u8();
+  if (count > MAX_ENTITIES) throw new WireError('too_many', 'roster exceeds MAX_ENTITIES');
+  const roster: RosterEntry[] = [];
+  const seen = new Set<number>();
+  for (let index = 0; index < count; index++) {
+    const entityId = reader.u8();
+    if (entityId < 1 || entityId > MAX_ENTITIES || seen.has(entityId)) {
+      throw new WireError('invalid_message', `roster entity id invalid or duplicated: ${entityId}`);
+    }
+    seen.add(entityId);
+    const seat = reader.u8();
+    if (seat !== NO_SEAT && seat >= MAX_SEATS) throw new WireError('range', 'roster seat out of range');
+    const team = readTeam(reader.u8());
+    const flags = reader.u8();
+    if (flags > 3) throw new WireError('range', 'roster flags out of range');
+    roster.push({
+      entityId, seat, team, bot: (flags & 1) !== 0, connected: (flags & 2) !== 0,
+      playerId: reader.string(MAX_ID_BYTES), name: reader.string(MAX_NAME_BYTES), specId: reader.string(MAX_ID_BYTES),
+    });
+  }
+  return roster;
+}
+
+function readWelcome(reader: ByteReader): WelcomeMessage {
+  const protocolVersion = reader.u16();
+  const tickHz = reader.u8();
+  const snapshotHz = reader.u8();
+  if (tickHz < 1 || snapshotHz < 1 || snapshotHz > tickHz || tickHz % snapshotHz !== 0) {
+    throw new WireError('range', 'snapshot rate must divide the tick rate');
+  }
+  const seat = reader.u8();
+  if (seat !== NO_SEAT && seat >= MAX_SEATS) throw new WireError('range', 'seat out of range');
+  const entityId = reader.u8();
+  if (entityId > MAX_ENTITIES) throw new WireError('range', 'entity id out of range');
+  const team = readTeam(reader.u8());
+  return {
+    type: MESSAGE_TYPE.WELCOME, protocolVersion, tickHz, snapshotHz, seat, entityId, team,
+    serverTick: tickOrNone(reader.u32()), serverTimeMs: reader.u32(), seed: reader.u32(), capabilities: reader.u32(),
+    roomId: reader.string(MAX_ID_BYTES), mapId: reader.string(MAX_ID_BYTES), mode: reader.string(MAX_ID_BYTES),
+    rulesetJson: reader.string(MAX_RULESET_JSON_BYTES), roster: readRoster(reader),
+  };
+}
+
+function readShell(reader: ByteReader): ShellRow {
+  const shell: ShellRow = {
+    id: reader.u16(), shooterEntityId: reader.u8(),
+    x: reader.i32(), y: reader.i32(), z: reader.i32(),
+    vx: reader.i16(), vy: reader.i16(), vz: reader.i16(),
+    shellType: reader.u8(), flags: reader.u8(),
+  };
+  if (shell.shooterEntityId > MAX_ENTITIES) throw new WireError('range', 'shell shooter out of range');
+  if (shell.shellType !== SHELL_TYPE_OTHER && shell.shellType >= SHELL_TYPE_NAMES.length) {
+    throw new WireError('range', 'unknown shell type index');
+  }
+  if (shell.flags > 1) throw new WireError('range', 'shell flags out of range');
+  return shell;
+}
+
+function readViewer(reader: ByteReader, baseViewer: ViewerState | null = null): ViewerState {
+  const entityId = reader.u8();
+  if (entityId < 1 || entityId > MAX_ENTITIES) throw new WireError('range', 'viewer entity out of range');
+  const packedModules = reader.u32();
+  const modules: number[] = [];
+  for (let index = 0; index < VIEWER_MODULES.length; index++) {
+    const state = (packedModules >> (index * 2)) & 3;
+    if (state > 2) throw new WireError('range', 'module state out of range');
+    modules.push(state);
+  }
+  if (packedModules >> (VIEWER_MODULES.length * 2)) throw new WireError('range', 'module bits out of range');
+  const crewBits = reader.u8();
+  if (crewBits > 3) throw new WireError('range', 'crew bits out of range');
+  const equipment: number[] = [];
+  for (let index = 0; index < VIEWER_EQUIPMENT.length; index++) equipment.push(reader.u16());
+  const modeSpeedMultiplier = reader.u16();
+  const modeGravityScale = reader.u16();
+  const versionByte = reader.u8();
+  const masked = (versionByte & MOVEMENT_MASKED) !== 0;
+  const movementVersion = versionByte & ~MOVEMENT_MASKED;
+  let movementFlags = 0;
+  const movementValues: number[] = [];
+  if (movementVersion !== 0) {
+    movementFlags = reader.u16();
+    const count = reader.u8();
+    if (count > MAX_MOVEMENT_VALUES) throw new WireError('too_many', 'movement values');
+    if (!masked) {
+      for (let index = 0; index < count; index++) movementValues.push(reader.f32());
+    } else {
+      const prior = baseViewer && baseViewer.movementVersion === movementVersion && baseViewer.movementValues.length === count
+        ? baseViewer.movementValues : null;
+      if (!prior) throw new WireError('missing_baseline', 'a masked movement checkpoint needs its baseline viewer');
+      const mask: number[] = [];
+      for (let byte = 0; byte < count; byte += 8) mask.push(reader.u8());
+      for (let index = 0; index < count; index++) {
+        movementValues.push((mask[index >> 3]! >> (index & 7)) & 1 ? reader.f32() : prior[index]!);
+      }
+    }
+  } else if (masked) throw new WireError('invalid_message', 'a masked viewer without a movement checkpoint');
+  return { entityId, modules, crewBits, equipment, modeSpeedMultiplier, modeGravityScale, movementVersion, movementFlags, movementValues };
+}
+
+function readMeta(reader: ByteReader, hasVerdict: boolean): SnapshotMeta {
+  const phase = reader.u8();
+  if (phase > 3) throw new WireError('range', 'phase out of range');
+  const countdownMs = reader.u16();
+  const battleTimeMs = reader.u32();
+  const verdict = reader.u8();
+  if (verdict > 3) throw new WireError('range', 'verdict out of range');
+  if (hasVerdict !== (verdict !== 0)) throw new WireError('invalid_message', 'verdict flag disagrees with verdict');
+  const verdictReason = hasVerdict ? reader.string(MAX_REASON_BYTES) : '';
+  const destructibleRevision = reader.u32();
+  const smokeJson = reader.string(32768);
+  return { phase: phase as PhaseId, countdownMs, battleTimeMs, verdict: verdict as VerdictId, verdictReason, destructibleRevision, ...(smokeJson ? {smokeJson} : {}) };
+}
+
+function readSnapshot(reader: ByteReader, resolveBaseline: (tick: number) => SnapshotFrame | null): SnapshotPacket {
+  const tick = tickOrNone(reader.u32());
+  if (tick === NO_TICK) throw new WireError('range', 'snapshot tick is required');
+  const serverTimeMs = reader.u32();
+  const flags = reader.u8();
+  if (flags > 31) throw new WireError('range', 'snapshot flags out of range');
+  const keyframe = (flags & SNAPSHOT_FLAGS.KEYFRAME) !== 0;
+  const baseTick = tickOrNone(reader.u32());
+  if (keyframe !== (baseTick === NO_TICK)) throw new WireError('invalid_message', 'keyframe flag disagrees with base tick');
+  if (!keyframe && baseTick >= tick) throw new WireError('range', 'baseline must precede the snapshot');
+  const ackedInputTick = tickOrNone(reader.u32());
+  const ackedFireSeq = reader.u16();
+  const ackedActionSeq = reader.u16();
+  const inputMarginTicks = reader.i8();
+  const meta = readMeta(reader, (flags & SNAPSHOT_FLAGS.HAS_VERDICT) !== 0);
+  const destroyed = readDestroyedSet(reader);
+  const baseline = keyframe ? null : resolveBaseline(baseTick);
+  // the baseline's row for an entity: a cursor while the patches come in entity order (every host writes them so, over a
+  // sorted baseline), a map built once if they ever do not (mp-scale-251: no map a snapshot)
+  const baseEntities = baseline ? baseline.entities : null;
+  const baseSorted = baseEntities ? rowsSorted(baseEntities) : false;
+  let baseCursor = 0;
+  let lastResolved = 0;
+  let baseRows: Map<number, EntityRow> | null = null;
+  const resolveBase = (entityId: number): EntityRow | null => {
+    if (!baseEntities) return null;
+    if (baseSorted && !baseRows && entityId > lastResolved) {
+      lastResolved = entityId;
+      while (baseCursor < baseEntities.length && baseEntities[baseCursor]!.entityId < entityId) baseCursor++;
+      const row = baseEntities[baseCursor];
+      return row && row.entityId === entityId ? row : null;
+    }
+    baseRows ??= new Map(baseEntities.map((row) => [row.entityId, row]));
+    return baseRows.get(entityId) ?? null;
+  };
+  let lastEntityId = 0;
+  const entityCount = reader.u8();
+  if (entityCount > MAX_ENTITIES) throw new WireError('too_many', 'snapshot entity rows');
+  const entities: EntityRowPatch[] = [];
+  let ordered = true;
+  let seen: Set<number> | null = null;
+  for (let index = 0; index < entityCount; index++) {
+    const patch = readEntityRowPatch(reader, resolveBase, tick);
+    if (ordered && patch.entityId > lastEntityId) {
+      lastEntityId = patch.entityId;
+    } else {
+      // out of order: duplicates are caught by a set from here on (an in-order list cannot repeat an id)
+      if (ordered) { ordered = false; seen = new Set(entities.map((entry) => entry.entityId)); }
+      if (seen!.has(patch.entityId)) throw new WireError('invalid_message', `duplicate entity row ${patch.entityId}`);
+    }
+    seen?.add(patch.entityId);
+    entities.push(patch);
+  }
+  const removedCount = reader.u8();
+  if (removedCount > MAX_ENTITIES) throw new WireError('too_many', 'snapshot removals');
+  const removed: number[] = [];
+  for (let index = 0; index < removedCount; index++) {
+    const entityId = reader.u8();
+    if (entityId < 1 || entityId > MAX_ENTITIES) throw new WireError('range', 'removed entity id out of range');
+    removed.push(entityId);
+  }
+  const shellCount = reader.u16();
+  if (shellCount > MAX_SHELLS) throw new WireError('too_many', 'snapshot shells');
+  const shells: ShellRow[] = [];
+  for (let index = 0; index < shellCount; index++) shells.push(readShell(reader));
+  const viewer = flags & SNAPSHOT_FLAGS.HAS_VIEWER ? readViewer(reader, baseline?.viewer ?? null) : null;
+  const modeStateJson = flags & SNAPSHOT_FLAGS.HAS_MODE_STATE ? reader.string(MAX_MODE_STATE_JSON_BYTES) : null;
+  let destructionBase = 0;
+  let destruction: SnapshotPacket['destruction'] = [];
+  if (flags & SNAPSHOT_FLAGS.HAS_DESTRUCTION) {
+    destructionBase = reader.u32();
+    if (keyframe && destructionBase !== 0) throw new WireError('invalid_message', 'a keyframe carries the whole destruction log');
+    destruction = readDestructionEntries(reader);
+  }
+  return {
+    type: MESSAGE_TYPE.SNAPSHOT, tick, serverTimeMs, keyframe, baseTick, ackedInputTick, ackedFireSeq, ackedActionSeq,
+    inputMarginTicks, meta, destroyed, destruction, destructionBase, entities, removed, shells, viewer, modeStateJson,
+  };
+}
+
+function readEvents(reader: ByteReader): EventMessage {
+  const tick = tickOrNone(reader.u32());
+  const count = reader.u8();
+  if (count > MAX_EVENTS_PER_MESSAGE) throw new WireError('too_many', 'events per message');
+  const events: WireEvent[] = [];
+  for (let index = 0; index < count; index++) {
+    const kindIndex = reader.u8();
+    let kind: string;
+    if (kindIndex === EVENT_KIND_OTHER) kind = reader.string(MAX_ID_BYTES);
+    else if (kindIndex < EVENT_KIND_NAMES.length) kind = EVENT_KIND_NAMES[kindIndex]!;
+    else throw new WireError('range', `event kind out of range: ${kindIndex}`);
+    const length = reader.count(MAX_EVENT_JSON_BYTES);
+    events.push({ kind, payload: readEventPayload(reader.take(length)) });
+  }
+  return { type: MESSAGE_TYPE.EVENT, tick, events };
+}
+
+export interface DecodeOptions {
+  /** Upper bound for the frame (default MAX_MESSAGE_BYTES). */
+  maxBytes?: number;
+  /** Baseline lookup for delta snapshots (relative groups need the acked rows). */
+  resolveBaseline?: (tick: number) => SnapshotFrame | null;
+}
+
+/** Decode one frame. Never throws. */
+export function decodeMessage(input: unknown, options: DecodeOptions = {}): DecodeResult {
+  const bytes = toUint8Array(input);
+  if (!bytes) return { ok: false, error: new WireError('invalid_message', 'frame must be binary'), bytes: 0 };
+  const maxBytes = options.maxBytes ?? MAX_MESSAGE_BYTES;
+  try {
+    if (bytes.byteLength > maxBytes) throw new WireError('bad_length', `frame exceeds ${maxBytes} bytes`);
+    const reader = new ByteReader(bytes);
+    const version = reader.u8();
+    if (version !== WIRE_VERSION) throw new WireError('bad_version', `wire version ${version} (expected ${WIRE_VERSION})`);
+    const type = reader.u8();
+    let message: WireMessage;
+    switch (type) {
+      case MESSAGE_TYPE.HELLO: message = readHello(reader); break;
+      case MESSAGE_TYPE.INPUT: message = readInput(reader); break;
+      case MESSAGE_TYPE.SNAPSHOT_ACK:
+        // NO_TICK is a keyframe request: the viewer holds no baseline
+        message = { type: MESSAGE_TYPE.SNAPSHOT_ACK, tick: tickOrNone(reader.u32()) } satisfies SnapshotAckMessage;
+        break;
+      case MESSAGE_TYPE.PING:
+        message = { type: MESSAGE_TYPE.PING, clientTimeMs: reader.u32(), snapshotAckTick: tickOrNone(reader.u32()) } satisfies PingMessage;
+        break;
+      case MESSAGE_TYPE.CHAT: message = { type: MESSAGE_TYPE.CHAT, text: reader.string(MAX_CHAT_BYTES) } satisfies ChatMessage; break;
+      case MESSAGE_TYPE.LEAVE: message = { type: MESSAGE_TYPE.LEAVE, reason: reason(reader.u8()) } satisfies LeaveMessage; break;
+      case MESSAGE_TYPE.RESUME_HINT: message = readResumeHint(reader); break;
+      case MESSAGE_TYPE.WELCOME: message = readWelcome(reader); break;
+      case MESSAGE_TYPE.SNAPSHOT: message = readSnapshot(reader, options.resolveBaseline ?? (() => null)); break;
+      case MESSAGE_TYPE.EVENT: message = readEvents(reader); break;
+      case MESSAGE_TYPE.PONG:
+        message = {
+          type: MESSAGE_TYPE.PONG, clientTimeMs: reader.u32(), serverTimeMs: reader.u32(), serverTick: tickOrNone(reader.u32()),
+        } satisfies PongMessage;
+        break;
+      case MESSAGE_TYPE.CLOSE:
+        message = { type: MESSAGE_TYPE.CLOSE, reason: reason(reader.u8()), detail: reader.string(MAX_DETAIL_BYTES) } satisfies CloseMessage;
+        break;
+      case MESSAGE_TYPE.ERROR:
+        message = { type: MESSAGE_TYPE.ERROR, reason: reason(reader.u8()), detail: reader.string(MAX_DETAIL_BYTES) } satisfies ErrorMessage;
+        break;
+      default:
+        throw new WireError('unknown_type', `unknown message type ${type}`);
+    }
+    reader.finish();
+    return { ok: true, message, bytes: bytes.byteLength };
+  } catch (caught) {
+    const error = caught instanceof WireError ? caught
+      : new WireError('internal', caught instanceof Error ? caught.message : 'decoder failure');
+    return { ok: false, error, bytes: bytes.byteLength };
+  }
+}
+
+/** Peek the message type of a frame without decoding it (null when unreadable). */
+export function peekMessageType(input: unknown): number | null {
+  const bytes = toUint8Array(input);
+  if (!bytes || bytes.byteLength < 2 || bytes[0] !== WIRE_VERSION) return null;
+  return bytes[1]!;
+}
+
+// ---------------------------------------------------------------- snapshots
+
+function frameRowMap(frame: SnapshotFrame | null): Map<number, EntityRow> {
+  return new Map((frame?.entities ?? []).map((row) => [row.entityId, row]));
+}
+
+function destroyedAdditions(base: readonly number[], next: readonly number[]): number[] {
+  const known = new Set(base);
+  return next.filter((index) => !known.has(index));
+}
+
+function rowsSorted(rows: readonly EntityRow[]): boolean {
+  for (let index = 1; index < rows.length; index++) if (rows[index]!.entityId <= rows[index - 1]!.entityId) return false;
+  return true;
+}
+
+function indicesSorted(indices: readonly number[]): boolean {
+  for (let index = 1; index < indices.length; index++) if (indices[index]! <= indices[index - 1]!) return false;
+  return true;
+}
+
+function patchesSorted(patches: readonly EntityRowPatch[]): boolean {
+  for (let index = 1; index < patches.length; index++) if (patches[index]!.entityId <= patches[index - 1]!.entityId) return false;
+  return true;
+}
+
+/** The union of two strictly increasing lists, strictly increasing. */
+function sortedUnion(a: readonly number[], b: readonly number[]): number[] {
+  const out: number[] = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    const next = j >= b.length || (i < a.length && a[i]! <= b[j]!) ? a[i]! : b[j]!;
+    if (i < a.length && a[i] === next) i++;
+    if (j < b.length && b[j] === next) j++;
+    out.push(next);
+  }
+  return out;
+}
+
+const NO_INDICES: readonly number[] = Object.freeze([]);
+const additionScratch: number[] = [];
+
+/** The destroyed indices in `next` that `base` lacks, both strictly increasing: a merge walk, into a reused list. */
+function sortedAdditions(base: readonly number[], next: readonly number[]): readonly number[] {
+  if (next === base || next.length === base.length && next.length === 0) return NO_INDICES;
+  additionScratch.length = 0;
+  let cursor = 0;
+  for (const index of next) {
+    while (cursor < base.length && base[cursor]! < index) cursor++;
+    if (cursor < base.length && base[cursor] === index) { cursor++; continue; }
+    additionScratch.push(index);
+  }
+  return additionScratch;
+}
+
+/**
+ * The SNAPSHOT bytes of `frame` against the viewer's acknowledged baseline (null: a keyframe): the same bytes as
+ * encodeMessage(buildSnapshotPacket(frame, baseline), baseline), written straight from the frames (mp-scale-251, the
+ * host encodes every viewer's frame on every snapshot). Rows sorted by entity id are walked against the baseline's
+ * without a map or a patch (writeEntityRowDelta), the counts set once their rows are written, an unchanged destroyed
+ * list costs nothing to compare. Frames whose rows or destroyed lists are not sorted take the packet path.
+ */
+export function encodeSnapshotFrame(frame: SnapshotFrame, baseline: SnapshotFrame | null): Uint8Array {
+  if (!rowsSorted(frame.entities) || (baseline && (!rowsSorted(baseline.entities)
+    || !indicesSorted(frame.destroyed) || !indicesSorted(baseline.destroyed)))) {
+    return encodeMessage(buildSnapshotPacket(frame, baseline), baseline);
+  }
+  const writer = sharedWriter;
+  writer.reset();
+  header(writer, MESSAGE_TYPE.SNAPSHOT);
+  const keyframe = !baseline;
+  const frameDestruction = frame.destruction ?? [];
+  const destructionBase = baseline ? (baseline.destruction ?? []).length : 0;
+  const destructionCount = Math.max(0, frameDestruction.length - destructionBase);
+  const hasVerdict = frame.meta.verdict !== 0;
+  writer.u32(tickOrNone(frame.tick));
+  writer.u32(frame.serverTimeMs);
+  writer.u8((keyframe ? SNAPSHOT_FLAGS.KEYFRAME : 0) |
+    (frame.viewer ? SNAPSHOT_FLAGS.HAS_VIEWER : 0) |
+    (frame.modeStateJson != null ? SNAPSHOT_FLAGS.HAS_MODE_STATE : 0) |
+    (hasVerdict ? SNAPSHOT_FLAGS.HAS_VERDICT : 0) |
+    (destructionCount ? SNAPSHOT_FLAGS.HAS_DESTRUCTION : 0));
+  writer.u32(keyframe ? NO_TICK : tickOrNone(baseline.tick));
+  writer.u32(tickOrNone(frame.ackedInputTick));
+  writer.u16(frame.ackedFireSeq);
+  writer.u16(frame.ackedActionSeq);
+  writer.i8(frame.inputMarginTicks);
+  writeMeta(writer, frame.meta, hasVerdict);
+  writeDestroyedSet(writer, baseline ? sortedAdditions(baseline.destroyed, frame.destroyed) : frame.destroyed);
+  // the rows: every row on a keyframe, a changed one on a delta (both lists sorted by entity id)
+  if (frame.entities.length > MAX_ENTITIES) throw new WireError('too_many', 'snapshot entity rows');
+  const rowCountAt = writer.length;
+  writer.u8(0);
+  let rows = 0;
+  const baseRows = baseline ? baseline.entities : null;
+  let cursor = 0;
+  for (const row of frame.entities) {
+    let base: EntityRow | null = null;
+    if (baseRows) {
+      while (cursor < baseRows.length && baseRows[cursor]!.entityId < row.entityId) cursor++;
+      if (cursor < baseRows.length && baseRows[cursor]!.entityId === row.entityId) base = baseRows[cursor]!;
+    }
+    if (writeEntityRowDelta(writer, row, base, frame.tick) > 0) rows++;
+  }
+  writer.setU8(rowCountAt, rows);
+  // the rows a delta's baseline held and the frame does not: removed
+  const removedCountAt = writer.length;
+  writer.u8(0);
+  let removed = 0;
+  if (baseRows) {
+    let at = 0;
+    for (const base of baseRows) {
+      while (at < frame.entities.length && frame.entities[at]!.entityId < base.entityId) at++;
+      if (at < frame.entities.length && frame.entities[at]!.entityId === base.entityId) continue;
+      if (++removed > MAX_ENTITIES) throw new WireError('too_many', 'snapshot removals');
+      writer.u8(base.entityId);
+    }
+  }
+  writer.setU8(removedCountAt, removed);
+  if (frame.shells.length > MAX_SHELLS) throw new WireError('too_many', 'snapshot shells');
+  writer.u16(frame.shells.length);
+  for (const shell of frame.shells) writeShell(writer, shell);
+  if (frame.viewer) writeViewer(writer, frame.viewer, keyframe ? null : baseline.viewer ?? null);
+  if (frame.modeStateJson != null) writer.string(frame.modeStateJson, MAX_MODE_STATE_JSON_BYTES);
+  if (destructionCount) {
+    writer.u32(keyframe ? 0 : destructionBase);
+    writeDestructionEntries(writer, frameDestruction.slice(destructionBase));
+  }
+  if (writer.length > MAX_MESSAGE_BYTES) throw new WireError('bad_length', `message exceeds ${MAX_MESSAGE_BYTES} bytes`);
+  return writer.toBytes();
+}
+
+/**
+ * Build the wire packet for `frame` against the viewer's acknowledged
+ * baseline (null = keyframe). Every row that differs, every hidden entity and
+ * every newly destroyed obstacle is expressed relative to that baseline.
+ */
+export function buildSnapshotPacket(frame: SnapshotFrame, baseline: SnapshotFrame | null): SnapshotPacket {
+  const baseRows = frameRowMap(baseline);
+  const entities: EntityRowPatch[] = [];
+  const present = new Set<number>();
+  for (const row of frame.entities) {
+    present.add(row.entityId);
+    const base = baseRows.get(row.entityId) ?? null;
+    const patch = diffEntityRow(row, base, frame.tick);
+    if (!base || patch.mask !== 0) entities.push(patch);
+  }
+  const removed = baseline ? baseline.entities.filter((row) => !present.has(row.entityId)).map((row) => row.entityId) : [];
+  return {
+    type: MESSAGE_TYPE.SNAPSHOT,
+    tick: frame.tick,
+    serverTimeMs: frame.serverTimeMs,
+    keyframe: !baseline,
+    baseTick: baseline ? baseline.tick : NO_TICK,
+    ackedInputTick: frame.ackedInputTick,
+    ackedFireSeq: frame.ackedFireSeq,
+    ackedActionSeq: frame.ackedActionSeq,
+    inputMarginTicks: frame.inputMarginTicks,
+    meta: frame.meta,
+    destroyed: baseline ? destroyedAdditions(baseline.destroyed, frame.destroyed) : frame.destroyed.slice(),
+    // the log only grows: a delta carries what follows its baseline's length
+    destruction: (frame.destruction ?? []).slice(baseline ? (baseline.destruction ?? []).length : 0),
+    destructionBase: baseline ? (baseline.destruction ?? []).length : 0,
+    entities,
+    removed,
+    shells: frame.shells,
+    viewer: frame.viewer,
+    modeStateJson: frame.modeStateJson,
+  };
+}
+
+/** Resolve a packet into a full frame (throws WireError('missing_baseline') for an unknown delta base). */
+export function applySnapshotPacket(packet: SnapshotPacket, baseline: SnapshotFrame | null): SnapshotFrame {
+  if (!packet.keyframe && (!baseline || baseline.tick !== packet.baseTick)) {
+    throw new WireError('missing_baseline', `delta snapshot ${packet.tick} needs baseline ${packet.baseTick}`);
+  }
+  const base = packet.keyframe ? null : baseline;
+  const entities: EntityRow[] = [];
+  if (patchesSorted(packet.entities) && indicesSorted(packet.removed) && (!base || rowsSorted(base.entities))) {
+    // (mp-scale-251) every host's order: the patches, the removals and the baseline's rows by entity id, merged in one
+    // walk without a map or a set; the same frame as the general path below
+    const baseRows = base ? base.entities : [];
+    let at = 0, removedAt = 0;
+    for (const patch of packet.entities) {
+      while (at < baseRows.length && baseRows[at]!.entityId < patch.entityId) {
+        const row = baseRows[at++]!;
+        while (removedAt < packet.removed.length && packet.removed[removedAt]! < row.entityId) removedAt++;
+        if (packet.removed[removedAt] !== row.entityId) entities.push(row);
+      }
+      const base = at < baseRows.length && baseRows[at]!.entityId === patch.entityId ? baseRows[at++]! : null;
+      entities.push(applyEntityRowPatch(patch, base));
+    }
+    for (; at < baseRows.length; at++) {
+      const row = baseRows[at]!;
+      while (removedAt < packet.removed.length && packet.removed[removedAt]! < row.entityId) removedAt++;
+      if (packet.removed[removedAt] !== row.entityId) entities.push(row);
+    }
+  } else {
+    const rows = frameRowMap(base);
+    const removed = new Set(packet.removed);
+    const patched = new Set<number>();
+    for (const patch of packet.entities) {
+      patched.add(patch.entityId);
+      entities.push(applyEntityRowPatch(patch, rows.get(patch.entityId) ?? null));
+    }
+    if (base) {
+      for (const row of base.entities) {
+        if (!patched.has(row.entityId) && !removed.has(row.entityId)) entities.push(row);
+      }
+    }
+    entities.sort((a, b) => a.entityId - b.entityId);
+  }
+  // the persistent lists: the baseline's own arrays when the packet adds nothing (frames never change them)
+  const destroyed = !base ? packet.destroyed.slice()
+    : !packet.destroyed.length ? base.destroyed
+      : indicesSorted(base.destroyed) && indicesSorted(packet.destroyed) ? sortedUnion(base.destroyed, packet.destroyed)
+        : [...new Set([...base.destroyed, ...packet.destroyed])].sort((a, b) => a - b);
+  const baseLog = base ? base.destruction ?? [] : [];
+  const additions = packet.destruction ?? [];
+  if (base && additions.length && packet.destructionBase !== baseLog.length) {
+    throw new WireError('invalid_message', `destruction log delta follows ${packet.destructionBase}, the baseline holds ${baseLog.length}`);
+  }
+  const destruction = additions.length ? [...baseLog, ...additions] : base ? baseLog : [];
+  return {
+    tick: packet.tick,
+    serverTimeMs: packet.serverTimeMs,
+    ackedInputTick: packet.ackedInputTick,
+    ackedFireSeq: packet.ackedFireSeq,
+    ackedActionSeq: packet.ackedActionSeq,
+    inputMarginTicks: packet.inputMarginTicks,
+    meta: packet.meta,
+    destroyed,
+    destruction,
+    entities,
+    shells: packet.shells,
+    viewer: packet.viewer,
+    modeStateJson: packet.modeStateJson,
+  };
+}
+
+/** Shell type name for a ShellRow.shellType. */
+export function shellTypeName(index: number): string {
+  return index === SHELL_TYPE_OTHER ? 'OTHER' : (SHELL_TYPE_NAMES[index] ?? 'OTHER');
+}
+
+export function shellTypeIndex(name: string): number {
+  return SHELL_TYPE_INDEX.get(name) ?? SHELL_TYPE_OTHER;
+}
+

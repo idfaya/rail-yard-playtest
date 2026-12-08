@@ -1,0 +1,22 @@
+{
+  "name": "rail-yard-playtest",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.18 || >=24"
+  },
+  "scripts": {
+    "build": "node rail-yard/build.mjs",
+    "preview": "vite preview --config rail-yard/native.vite.config.ts --outDir dist",
+    "test": "node src/world/brickYard.selftest.mjs && node src/game/soloBattleLoadingRuntime.selftest.mjs"
+  },
+  "dependencies": {
+    "flag-icons": "7.5.0",
+    "three": "0.185.1"
+  },
+  "devDependencies": {
+    "rolldown": "1.2.15",
+    "vite": "8.3.5"
+  }
+}

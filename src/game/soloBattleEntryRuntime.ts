@@ -1,0 +1,154 @@
+import type { RuntimeValue } from '../runtimeTypes.ts';
+import type { BattleEntryLifecycle } from './battleEntryLifecycle.ts';
+import type {
+  SoloBattleLoadingRuntime,
+  SoloBattleLoadingStartOptions,
+} from './soloBattleLoadingRuntime.ts';
+
+import type { PendingBattlefield } from '../ui/battleLoad.ts';
+import { normalizeGameMode } from '../sim/gameModeCatalog.ts';
+import { soloRosterSeats } from './soloRosterPlan.ts';
+
+interface EntryLoadScreen {
+  showPending(map?: string | PendingBattlefield | null, seats?: { allies: number; enemies: number } | null): void;
+  hide?(): Promise<RuntimeValue> | RuntimeValue;
+}
+
+interface EntryAudio {
+  loadingOn(active: boolean): void;
+}
+
+export interface SoloBattleEntryRequest extends SoloBattleLoadingStartOptions {
+  specId?: string;
+  mapId?: string | null;
+  /** Campaign ladder operation this sortie belongs to (mission brief copy); null for free sorties. */
+  campaignOperationId?: string | null;
+}
+
+interface SoloBattleEntryRuntimeOptions {
+  lifecycle: BattleEntryLifecycle;
+  loading: SoloBattleLoadingRuntime;
+  battleLoad: EntryLoadScreen;
+  audio: EntryAudio;
+  enterGarage(): Promise<void> | void;
+  /** Leave the recovered Garage's pre-paint checkpoint before fading coverage. */
+  nextFrame(): Promise<RuntimeValue>;
+  isVisibleSpecId(specId: string): boolean;
+  getSelectedSpecId(): string;
+  getSelectedMapId(): string;
+  /** The battlefield this entry will load (a Random pick resolved the way the loading owner will consume it), so the
+   * pending cover names it from its first frame; null when it cannot be known before the loading owner runs. */
+  /** The pending cover's battlefield and, planned before the loading owner arrives, its teams. */
+  describePendingMap?(specId: string, mapId: string | null, options?: SoloBattleLoadingStartOptions): PendingBattlefield | null;
+  reportError?(message: string, error: RuntimeValue): void;
+  /**
+   * Entry resilience (2026-09-25): show the player why the battle did not
+   * start, after the recovered Garage is painted and the loader has faded.
+   * Demand-loaded by the composition root; a failed notice never masks the
+   * original failure. `retry` runs the same entry again: the notice's one action (loading states, 2026-10-27).
+   */
+  presentFailure?(error: RuntimeValue, retry: () => void): Promise<RuntimeValue> | RuntimeValue;
+  /** Beacon port: the bounded outcome of a failed solo entry. */
+  onFailure?(error: RuntimeValue): void;
+}
+
+interface SoloBattleEntryRuntime {
+  begin(
+    specId: string,
+    mapId?: string | null,
+    options?: SoloBattleLoadingStartOptions,
+  ): Promise<void>;
+  beginSelected(request?: SoloBattleEntryRequest): Promise<void>;
+}
+
+/**
+ * The pending cover as the entry chose it: its battlefield as described (or its id alone, where the description found
+ * nothing) and the chosen mode, a campaign operation's with it. Its chip names the mode from the first frame: the
+ * cover's placeholder read "Random Battle · Standard" over the Proving Ground and a campaign operation (the 262
+ * production check).
+ */
+function withChosenMode(pending: PendingBattlefield | string | null, options: SoloBattleLoadingStartOptions | undefined): PendingBattlefield {
+  const described: PendingBattlefield = typeof pending === 'string' || pending === null ? { mapId: pending ?? '' } : pending;
+  const campaignOperationId = options?.campaignOperationId ?? null;
+  return { ...described, modeId: normalizeGameMode(options?.gameMode ?? 'standard'),
+    ...(campaignOperationId ? { campaign: true, campaignOperationId } : {}) };
+}
+
+/**
+ * Owns the player-facing solo entry transaction and its fail-safe return. A
+ * failed cold import or world build paints the restored Garage while coverage
+ * is still opaque, then dismisses the loader so a first visit cannot strand a
+ * stale or black WebGL frame.
+ */
+export function createSoloBattleEntryRuntime({
+  lifecycle,
+  loading,
+  battleLoad,
+  audio,
+  enterGarage,
+  nextFrame,
+  isVisibleSpecId,
+  getSelectedSpecId,
+  getSelectedMapId,
+  describePendingMap = () => null,
+  reportError = (message, error) => console.error(message, error),
+  presentFailure = () => {},
+  onFailure = () => {},
+}: SoloBattleEntryRuntimeOptions): SoloBattleEntryRuntime {
+  const required = [battleLoad?.showPending, lifecycle?.run, lifecycle?.coverRendering,
+    lifecycle?.uncoverRendering, loading?.begin, audio?.loadingOn, enterGarage,
+    nextFrame, isVisibleSpecId, getSelectedSpecId, getSelectedMapId, reportError, presentFailure, onFailure];
+  if (!battleLoad || required.some((entry) => typeof entry !== 'function')) {
+    throw new TypeError('solo battle entry runtime requires every recovery port');
+  }
+
+  const begin = (
+    specId: string,
+    mapId: string | null = null,
+    options: SoloBattleLoadingStartOptions | undefined = undefined,
+  ): Promise<void> => lifecycle.run(async () => {
+    try {
+      // The loading transaction itself is demand-loaded. Own its canonical
+      // surface inside the accepted entry latch before awaiting that import.
+      let pending: PendingBattlefield | string | null = mapId;
+      try { pending = describePendingMap(specId, mapId, options) ?? mapId; } catch { /* the cover never waits on a name */ }
+      // (the cover's sheets hold the sortie's seats from the press, the loading owner's first frame the same; and its
+      // rules row the chosen mode, whatever the description found)
+      battleLoad.showPending(withChosenMode(pending, options), soloRosterSeats(options?.gameMode, options?.campaignOperationId));
+      lifecycle.coverRendering();
+      await loading.begin(specId, mapId, options);
+    } catch (error) {
+      reportError('[battle] entry failed', error);
+      try { onFailure(error); } catch (_) { /* a beacon never changes recovery */ }
+      audio.loadingOn(false);
+      await enterGarage();
+      lifecycle.uncoverRendering();
+      await nextFrame();
+      await battleLoad.hide?.();
+      // Entry resilience (2026-09-25): the player used to be returned to the
+      // Garage with nothing but a console line. The notice comes last so it
+      // opens over a painted Garage, and its own failure is only reported.
+      try {
+        await presentFailure(error, () => { void begin(specId, mapId, options); });
+      } catch (noticeError) {
+        reportError('[battle] entry failure notice unavailable', noticeError);
+      }
+    }
+  }, undefined);
+
+  return Object.freeze({
+    begin,
+    beginSelected({
+      specId,
+      mapId,
+      randomRoster = true,
+      gameMode = 'standard',
+      campaignOperationId = null,
+    }: SoloBattleEntryRequest = {}) {
+      const selected = specId && isVisibleSpecId(specId) ? specId : getSelectedSpecId();
+      return begin(selected, mapId || getSelectedMapId(), {
+        randomRoster, gameMode, ...(campaignOperationId ? { campaignOperationId } : {}),
+      });
+    },
+  });
+}

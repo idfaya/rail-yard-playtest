@@ -1,0 +1,463 @@
+import type { RuntimeValue } from '../runtimeTypes.ts';
+import type { EventBus } from './stateCore.ts';
+import type { BattleClientAccess } from './battleClientAccess.ts';
+import type { ActionId } from './input.ts';
+import {
+  BATTLE_CONSUMABLES_EVENT, battleConsumableGate, consumableSpecFor, loadConsumables,
+} from './consumableLoadout.ts';
+
+export interface ShellCard {
+  name: string;
+  type: string;
+  dmg: number;
+  penLabel: string;
+  count: number;
+  /** round 32: the ruleset carries unlimited rounds (Turbo Ball) — the HUD prints ∞. Per entity (critic r3): the
+   * AC-130 refills only the gunship, so an escort's cards carry no mark (sim/matchRuleset rulesetUnlimitedFor). */
+  unlimited?: boolean;
+}
+
+type ActionRules = Pick<BattleClientAccess,
+  | 'selectShell'
+  | 'repairAllModules'
+  | 'magazineReloadDenialReason'
+  | 'startMagazineReload'
+  | 'activateSpecialAction'
+  | 'guidedMissileSlot'
+  | 'specialActionKind'
+  | 'hasAmmunition'
+  | 'shellAmmunitionCapacity'
+  | 'hasConsumableRule'
+  | 'useSoloConsumable'
+  | 'requestTankSelfRight'
+  | 'requestTankJump'
+  | 'rulesetUnlimitedFor'
+>;
+type ActionCombat = Parameters<ActionRules['selectShell']>[0];
+type ActionSpec = NonNullable<Parameters<ActionRules['selectShell']>[2]>;
+type ActionShell = NonNullable<ActionSpec['gun']['shells']>[number] & {
+  count?: number | null;
+};
+type ActionSpecialEntity = NonNullable<Parameters<ActionRules['activateSpecialAction']>[0]>;
+type ActionState = NonNullable<Parameters<ActionRules['requestTankSelfRight']>[0]> &
+  NonNullable<ActionSpecialEntity['state']>;
+
+interface BattleActionSpec extends ActionSpec {
+  gun: ActionSpec['gun'] & { shells: ActionShell[] };
+}
+
+interface BattleActionEntity extends Omit<
+  ActionSpecialEntity,
+  'id' | 'spec' | 'combat' | 'input' | 'state'
+> {
+  id: string;
+  spec: BattleActionSpec;
+  combat: ActionCombat | null;
+  state: ActionState | null;
+  input: { shellSlot: number; auxiliaryBits?: number };
+  /** Ruleset jump launch stamped by the mode controller (Turbo Ball); null elsewhere. */
+  modeJumpMps?: number | null;
+  /** Ruleset gravity stamped by the mode controller: the rocket boost's ceiling reads it. */
+  modeGravityScale?: number;
+  /** Drone and AC-130 modes: the gunship this entity is (sim/aerialCombat); unlimited rounds are the gunship's only. */
+  aerial?: { readonly kind?: string } | null;
+}
+
+interface BattleActionGame<TEntity extends BattleActionEntity> {
+  phase: string;
+  timeS: number;
+  player: TEntity | null;
+  /** The ruleset in force (sim/matchRuleset.ts); Turbo Ball switches consumables off. */
+  ruleset?: { consumables: boolean; ammo?: string; aerial?: string | null } | null;
+}
+
+interface ActionInput {
+  /** The listener hears the code that pressed it (a key, a mouse button, Pad<n>). */
+  onAction(actionId: ActionId, listener: (code?: string) => void): () => void;
+  /** Round 30: the armour-overlay key flips the live setting; optional so fixtures without settings still work. */
+  getSettings?(): { armorAimOverlay: boolean };
+  setSetting?(key: 'armorAimOverlay', value: boolean): void;
+}
+
+interface NetworkActionPort {
+  isActive(): boolean;
+  queueConsumable(slot: number): void;
+  queueAction(action: 'reloadMagazine' | 'specialAction' | 'selfRight' | 'smoke' | 'lights' | 'roofGun' | 'lightsOff' | 'drone' | 'supplyAmmo' | 'supplyHeal'): void;
+}
+
+interface PlayerBattleActionsOptions<TEntity extends BattleActionEntity> {
+  game: BattleActionGame<TEntity>;
+  bus: EventBus;
+  input: ActionInput;
+  rules: ActionRules;
+  network: NetworkActionPort;
+  isSettingsOpen(): boolean;
+}
+
+export interface PlayerBattleActions {
+  readonly shellCards: ShellCard[];
+  setTank(spec: BattleActionSpec): ShellCard[];
+  hasAmmo(slot: number): boolean;
+  resetConsumables(): void;
+  dispose(): void;
+}
+
+const SHELL_ACTIONS = ['shell1', 'shell2', 'shell3'] as const;
+const CONSUMABLE_ACTIONS = ['consumable1', 'consumable2', 'consumable3'] as const;
+
+function hasLiveCombat<TEntity extends BattleActionEntity>(
+  player: TEntity | null,
+): player is TEntity & { combat: ActionCombat } {
+  return !!player?.combat && !player.combat.destroyed;
+}
+
+/**
+ * Own the player's ammunition, consumables, and action routing.
+ *
+ * The module is intentionally DOM- and Three-free. Local simulation rules and
+ * the multiplayer command lane are ports, so the same public interface can be
+ * exercised in Node without importing the battle renderer or authority.
+ */
+export function createPlayerBattleActions<TEntity extends BattleActionEntity>({
+  game,
+  bus,
+  input,
+  rules,
+  network,
+  isSettingsOpen,
+}: PlayerBattleActionsOptions<TEntity>): PlayerBattleActions {
+  if (!game || !bus || !input || !rules || !network
+      || typeof isSettingsOpen !== 'function') {
+    throw new TypeError('player battle actions require game, bus, input, rules, and network ports');
+  }
+
+  const shellCards: ShellCard[] = [];
+  let lastShells: ActionShell[] | null = null;
+  /** The tank setTank last named: its loadout is what the tray shows. */
+  let lastSpec: { id?: string; era?: string; role?: string } | null = null;
+  const disposeCallbacks: Array<() => void> = [];
+  const listen = (event: string, listener: (payload: RuntimeValue) => void): void => {
+    disposeCallbacks.push(bus.on(event, listener));
+  };
+  const onAction = (action: ActionId, listener: (code?: string) => void): void => {
+    disposeCallbacks.push(input.onAction(action, listener));
+  };
+
+  const battleInputAllowed = (): boolean =>
+    game.phase === 'battle' && !isSettingsOpen();
+  const livePlayer = (): (TEntity & { combat: ActionCombat }) | null => {
+    const player = game.player;
+    return hasLiveCombat(player) ? player : null;
+  };
+  /** The local entity's rounds are unlimited (the ruleset's mark, per entity: matchRuleset rulesetUnlimitedFor). */
+  const unlimitedCards = (): boolean => rules.rulesetUnlimitedFor(game.ruleset, game.player);
+  const syncShellCards = (): void => {
+    const combat = game.player?.combat;
+    if (!combat || !Array.isArray(combat.ammo)) return;
+    const unlimited = unlimitedCards();
+    const shells = game.player?.spec.gun.shells;
+    if (shells && shells !== lastShells) {
+      lastShells = shells; shellCards.length = 0;
+      for (const shell of shells) shellCards.push({ name: shell.name, type: shell.guided ? 'ATGM' : shell.type,
+        dmg: shell.dmg, penLabel: `${Math.round(shell.pen100Mm)} mm`, count: rules.shellAmmunitionCapacity(shell), ...(unlimited ? { unlimited: true } : {}) });
+    }
+    for (let slot = 0; slot < shellCards.length; slot++) {
+      shellCards[slot].count = Math.max(0, Math.floor(combat.ammo[slot] || 0));
+      // finite loadouts carry no mark; the entity's own read can change with the seat (an AC-130 respawn)
+      if (unlimited) shellCards[slot].unlimited = true;
+      else if (shellCards[slot].unlimited) delete shellCards[slot].unlimited;
+    }
+  };
+
+  for (let slot = 0; slot < 3; slot++) {
+    onAction(SHELL_ACTIONS[slot], () => {
+      if (!battleInputAllowed()) return;
+      bus.emit('ui:shellSelect', { slot });
+      bus.emit('ui:click', {});
+    });
+  }
+
+  onAction('reloadMagazine', () => {
+    if (!battleInputAllowed()) return;
+    bus.emit('ui:magazineReload', {});
+  });
+
+  // E is the suspension's alone (owner 2026-10-28: "why is atgm labeled Q? E does it for me"; Main: one action, one key):
+  // Q fires the ATGM and C reloads. A pad's LB, its one system button, still runs a hull's own system where it has no
+  // suspension (the ATGM, else the reload: sim/specialActionPolicy.ts), and its tile names LB (game/battleKeyCaps.ts).
+  onAction('specialAction', (code?: string) => {
+    if (!battleInputAllowed()) return;
+    bus.emit('ui:specialAction', { pad: typeof code === 'string' && code.startsWith('Pad') });
+  });
+
+  // Q (vehicleActions.ts, owner 2026-10-25): the ATGM on every launcher, the HUD's tile's toggle (hud.ts: the guided
+  // round, then back to the cannon round it left)
+  onAction('atgm', () => {
+    if (!battleInputAllowed()) return;
+    bus.emit('ui:atgmToggle', {});
+    bus.emit('ui:click', {});
+  });
+
+  for (const action of ['smoke','lights','roofGun'] as const) {
+    onAction(action, () => { if (battleInputAllowed()) bus.emit(action === 'lights' ? 'ui:lightsToggle' : `ui:${action}`, {}); });
+  }
+
+  onAction('selfRight', () => {
+    if (!battleInputAllowed()) return;
+    bus.emit('ui:selfRight', {});
+  });
+
+  // Round 30 (owner 2026-09-20: "make auto aim a keybind in desktop mode and keybind turning on hitboxes too"):
+  // T asks the auto-aim runtime to lock (or release) the enemy nearest the reticle; H flips the armour overlay.
+  onAction('autoAim', () => {
+    if (!battleInputAllowed()) return;
+    bus.emit('ui:autoAimToggle', {});
+  });
+  onAction('hitboxOverlay', () => {
+    if (!battleInputAllowed() || !input.getSettings || !input.setSetting) return;
+    const on = !input.getSettings().armorAimOverlay;
+    input.setSetting('armorAimOverlay', on);
+    bus.emit('ui:armorOverlayState', { on });
+    bus.emit('ui:click', {});
+  });
+
+  for (let slot = 0; slot < 3; slot++) {
+    onAction(CONSUMABLE_ACTIONS[slot], () => {
+      if (!battleInputAllowed()) return;
+      bus.emit('ui:consumable', { slot });
+    });
+  }
+
+  listen('ui:consumable', (payload) => {
+    const slot = Number((payload as { slot?: RuntimeValue } | null)?.slot);
+    const player = battleInputAllowed() ? livePlayer() : null;
+    if (!player || !Number.isInteger(slot) || !rules.hasConsumableRule(slot)) return;
+    // RULESETS: a mode without consumables says so instead of silently ignoring the key
+    if (game.ruleset && game.ruleset.consumables === false) {
+      bus.emit('ui:consumableDenied', { slot, reason: 'RULESET' });
+      return;
+    }
+    if (network.isActive()) {
+      network.queueConsumable(slot);
+      bus.emit('ui:click', {});
+      return;
+    }
+    const use = rules.useSoloConsumable(player, bus, slot, game.timeS);
+    if (!use.ok) {
+      bus.emit('ui:consumableDenied', {
+        slot, reason: use.reason, ...(use.item ? { item: use.item } : {}),
+        ...(use.remainingS !== undefined ? { remainingS: use.remainingS } : {}),
+      });
+      return;
+    }
+    bus.emit('ui:consumableUsed', {
+      slot, ok: true, item: use.item, cooldownS: use.cooldownS, readyAt: use.readyAt, charges: use.charges,
+    });
+    bus.emit('ui:click', {});
+  });
+
+  onAction('minimapZoom', () => {
+    if (game.phase === 'battle') bus.emit('ui:minimapZoom', {});
+  });
+
+  onAction('shotLog', () => {
+    if (game.phase === 'battle') bus.emit('ui:shotLog', {});
+  });
+
+  listen('ui:shellSelect', (payload) => {
+    const requestedSlot = Number((payload as { slot?: RuntimeValue } | null)?.slot);
+    const player = livePlayer();
+    if (!player || !Number.isInteger(requestedSlot) || requestedSlot < 0) return;
+    const slot = Math.min(player.spec.gun.shells.length - 1, requestedSlot | 0);
+    if (!rules.hasAmmunition(player.combat, slot)) {
+      bus.emit('ui:ammoSelectionDenied', {
+        slot,
+        reason: 'AMMO_EMPTY',
+        guided: player.spec.gun.shells[slot]?.guided === true,
+      });
+      return;
+    }
+    const action = player.specialAction;
+    if (action?.kind === 'guided_missile' && slot === action.missileSlot
+        && player.combat.shellSlot !== action.missileSlot
+        && player.spec.gun.shells[player.combat.shellSlot]?.guided !== true) {
+      action.previousShellSlot = player.combat.shellSlot;
+    }
+    if (rules.selectShell(player.combat, slot, player.spec) === false) {
+      bus.emit('ui:ammoSelectionDenied', {
+        slot,
+        reason: 'AMMO_EMPTY',
+        guided: player.spec.gun.shells[slot]?.guided === true,
+      });
+      return;
+    }
+    // `selectShell` clamps against the real loadout. Mirror the canonical
+    // result instead of the raw 1/2/3 request so two-shell vehicles cannot
+    // publish an impossible slot that the ammo guard will hold at zero.
+    player.input.shellSlot = player.combat.shellSlot;
+  });
+
+  listen('ui:magazineReload', () => {
+    const player = battleInputAllowed() ? livePlayer() : null;
+    if (!player) return;
+    if (network.isActive()) network.queueAction('reloadMagazine');
+    else {
+      const reason = rules.magazineReloadDenialReason?.(player.combat) || null;
+      const started = !reason && rules.startMagazineReload(player.combat, player.spec);
+      bus.emit(started ? 'ui:magazineReloadStarted' : 'ui:magazineReloadDenied', {
+        reason: reason || 'NO_MAGAZINE',
+      });
+    }
+    bus.emit('ui:click', {});
+  });
+
+  listen('ui:specialAction', (payload) => {
+    const player = battleInputAllowed() ? livePlayer() : null;
+    if (!player) return;
+    const kind = rules.specialActionKind(player.spec);
+    // (a hull without suspension answers only the pad's LB: the keyboard's E and the suspension tile are the suspension's)
+    if (kind !== 'hydropneumatic_aim' && (payload as { pad?: boolean } | null)?.pad !== true) return;
+    if (kind === 'guided_missile') {
+      // A delayed network snapshot may leave authoritative presentation one
+      // slot behind the local request. E toggles the player's requested slot,
+      // so reconcile that intent before deciding whether to enter or leave
+      // the missile channel.
+      const requestedSlot = player.input.shellSlot | 0;
+      if (requestedSlot !== player.combat.shellSlot &&
+          player.spec.gun.shells[requestedSlot]) {
+        rules.selectShell(player.combat, requestedSlot, player.spec);
+      }
+      // Missile selection still travels through the ordinary shell-slot input
+      // in multiplayer. Apply the deterministic toggle locally so a second E
+      // restores the prior cannon round without queuing a hidden action mode.
+      const result = rules.activateSpecialAction(player);
+      if (result.ok && result.slot != null) {
+        bus.emit('ui:shellSelectionChanged', { slot: result.slot });
+      }
+      bus.emit(result.ok ? 'ui:specialActionResult' : 'ui:specialActionDenied', result);
+    } else if (network.isActive()) network.queueAction('specialAction');
+    else {
+      const result = rules.activateSpecialAction(player);
+      bus.emit(result.ok ? 'ui:specialActionResult' : 'ui:specialActionDenied', result);
+    }
+    bus.emit('ui:click', {});
+  });
+
+  onAction('aerialVision', () => { if(battleInputAllowed())bus.emit('ui:aerialVision', {}); });
+  onAction('supplyAmmo',()=>bus.emit('ui:supplyAmmo',{}));
+  onAction('supplyHeal',()=>bus.emit('ui:supplyHeal',{}));
+  onAction('drone', () => bus.emit('ui:drone', {}));
+
+  let defaultLightsOn=false, lightIntent:boolean|null=null, lightIntentAt=-Infinity;
+  let lightIntentOwner:TEntity|null=null;
+  listen('auxiliary:defaultLights',payload=>{defaultLightsOn=!!(payload as {on?:boolean}).on;});
+  listen('ui:lightsToggle',()=>{
+    const player=battleInputAllowed()?livePlayer():null;
+    if(!player)return;
+    const age=game.timeS-lightIntentAt;
+    const current=lightIntentOwner===player && age>=0 && age<1 && lightIntent!==null
+      ? lightIntent : player.combat.auxiliary?.lights===1 || (player.combat.auxiliary?.lights!==0 && defaultLightsOn);
+    lightIntent=!current;lightIntentAt=game.timeS;lightIntentOwner=player;
+    bus.emit(lightIntent?'ui:lights':'ui:lightsOff',{});
+  });
+  for (const [action, bit] of [['smoke', 64], ['lights', 128], ['roofGun', 256], ['lightsOff', 512], ['drone', 1024], ['supplyAmmo',2048], ['supplyHeal',4096]] as const) {
+    listen(`ui:${action}`, () => {
+      const player = battleInputAllowed() ? livePlayer() : null;
+      if (!player) return;
+      if (network.isActive()) network.queueAction(action);
+      else {
+        let pending=player.input.auxiliaryBits||0;
+        if(action==='lights'||action==='lightsOff')pending &= ~(128|512);
+        player.input.auxiliaryBits = action==='roofGun' ? pending^bit : pending|bit;
+      }
+      bus.emit('ui:click', {});
+    });
+  }
+
+  listen('ui:selfRight', () => {
+    const player = battleInputAllowed() ? livePlayer() : null;
+    if (!player) return;
+    if (network.isActive()) {
+      network.queueAction('selfRight');
+      bus.emit('ui:click', {});
+      return;
+    }
+    if (!rules.requestTankSelfRight(player.state, player.modeGravityScale ?? 1)) {
+      // Owner (2026-09-16, Turbo Ball): the same key jumps an upright hull when the ruleset allows it.
+      if (player.modeJumpMps != null && rules.requestTankJump(player.state, player.modeJumpMps, player.modeGravityScale ?? 1)) {
+        bus.emit('tank:jump', { id: player.id });
+        bus.emit('ui:click', {});
+      }
+      return;
+    }
+    bus.emit('tank:selfRight', { id: player.id });
+    bus.emit('ui:click', {});
+  });
+
+  listen('shell:fired', (payload) => {
+    if (!(payload as { isPlayer?: RuntimeValue } | null)?.isPlayer || !game.player?.combat) return;
+    syncShellCards();
+  });
+  listen('ammo:depleted', (payload) => {
+    const detail = payload as { id?: RuntimeValue; fallbackSlot?: RuntimeValue } | null;
+    const player = game.player;
+    if (!player?.combat || detail?.id !== player.id) return;
+    syncShellCards();
+    const fallbackSlot = Number(detail.fallbackSlot);
+    if (Number.isInteger(fallbackSlot) && fallbackSlot >= 0) {
+      player.input.shellSlot = fallbackSlot;
+      bus.emit('ui:shellSelectionChanged', { slot: fallbackSlot });
+    }
+  });
+  listen('mode:pickup_collected', syncShellCards);
+
+  return {
+    shellCards,
+    setTank(spec) {
+      lastShells = spec.gun.shells;
+      lastSpec = spec as { id?: string; era?: string; role?: string };
+      shellCards.length = 0;
+      for (const shell of spec.gun.shells) {
+        shellCards.push({
+          name: shell.name,
+          // HEAT is the guided round's warhead behavior, not its delivery
+          // system. Battle presentation should identify what the player is
+          // actually selecting and firing.
+          type: shell.guided === true ? 'ATGM' : shell.type,
+          dmg: shell.dmg,
+          penLabel: `${Math.round(shell.pen100Mm)} mm`,
+          count: rules.shellAmmunitionCapacity(shell),
+          // round 32 (owner 2026-09-21, Turbo Ball): unlimited rounds mark the card so the HUD prints ∞ — where this
+          // entity really refills (the AC-130's escorts do not)
+          ...(unlimitedCards() ? { unlimited: true } : {}),
+        });
+      }
+      return shellCards;
+    },
+    hasAmmo(slot) {
+      const combat = game.player?.combat;
+      if (combat) {
+        syncShellCards();
+        return rules.hasAmmunition(combat, slot);
+      }
+      const card = shellCards[slot];
+      return shellCards.length === 0 || ((card?.count ?? 0) | 0) > 0;
+    },
+    resetConsumables() {
+      // a life's cooldowns and charges are the tank's own (game/soloConsumables.ts createSoloConsumables at spawn); the
+      // tray learns its items: the page battle's tank carries them, and a network battle's are the ones the host derives
+      // the same way (the saved loadout within the mode's gate; sim/authoritativeMatch.ts consumableLoadoutFor)
+      // a round reset readies the page battle's kits (a new life makes a fresh state at spawn anyway)
+      const state = (game.player as { consumables?: { readyAt: number[] } } | null | undefined)?.consumables;
+      state?.readyAt.fill(0);
+      const specId = lastSpec?.id;
+      if (!specId) return;
+      const own = (game.player as { consumableItems?: readonly string[] } | null | undefined)?.consumableItems;
+      const items = own ?? loadConsumables(specId, consumableSpecFor(lastSpec), battleConsumableGate(game.ruleset));
+      bus.emit(BATTLE_CONSUMABLES_EVENT, { specId, items: [...items] });
+    },
+    dispose() {
+      for (const dispose of disposeCallbacks.splice(0)) dispose();
+    },
+  };
+}

@@ -1,0 +1,5 @@
+/node_modules/
+/dist/
+/.rail-yard-build-*/
+.env*
+.DS_Store
