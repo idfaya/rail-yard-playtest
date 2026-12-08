@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#141a17">
+    <meta name="description" content="铁路维修站，手机即玩的三波坦克防守。">
+    <title>铁路维修站 · Rail Yard</title>
+    <script type="module" crossorigin src="./assets/index-BbGygIBh.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BCmvDnvp.css">
+  </head>
+  <body>
+    <main id="game" aria-label="铁路维修站坦克战">
+      <canvas id="battle" aria-label="战场"></canvas>
+      <header class="top">
+        <div class="wordmark"><span class="mark" aria-hidden="true"></span><div><strong>铁路维修站</strong><small>RAIL YARD</small></div></div>
+        <div id="hud" class="hud" hidden>
+          <div class="stat"><span>波次</span><strong id="wave"></strong></div>
+          <div class="stat"><span>基地</span><output id="base-hp"></output></div>
+          <div class="stat"><span>车体</span><output id="tank-hp"></output></div>
+        </div>
+        <button id="sound" class="secondary" type="button" aria-pressed="false" aria-label="声音">声音关</button>
+      </header>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section id="briefing" class="briefing" aria-labelledby="brief-title">
+        <p class="eyebrow">单人防守</p>
+        <h1 id="brief-title">守住维修站</h1>
+        <p id="brief-text">敌方装甲正沿铁轨逼近。守住通讯站，击退三波进攻。</p>
+        <button id="start" class="primary" type="button">开始战斗 <span aria-hidden="true">↗</span></button>
+      </section>
+      <footer id="guide" class="guide">
+        <span class="keyboard">WASD 移动 <b>·</b> 鼠标瞄准 <b>·</b> 点击开火</span>
+        <span class="touch-guide">左侧移动 <b>·</b> 右侧拖动瞄准 <b>·</b> 按住开火</span>
+      </footer>
+      <div id="controls" class="controls" hidden>
+        <div id="stick" class="stick" aria-label="移动摇杆"><i></i></div>
+        <div id="aim-pad" class="aim-pad" aria-label="拖动瞄准"></div>
+        <button id="fire" class="fire" type="button">开火</button>
+      </div>
+    </main>
+  </body>
+</html>
