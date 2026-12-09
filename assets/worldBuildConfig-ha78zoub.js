@@ -1,1 +1,0 @@
-export{t as worldBuildConfig}from"./worldBuildConfig-pacyorbv.js";
