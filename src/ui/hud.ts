@@ -5208,6 +5208,19 @@ export function initHud(bus: EventBus): HudRuntime {
       lastGunMarkerCol = PEN_NONE;
       return;
     }
+    if (import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1') {
+      // Distinct from the central acquisition cross, even when both overlap.
+      const radius = 4 * draw.zoomScale;
+      lastGunMarkerCol = draw.gunColor;
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(6,9,12,0.9)';
+      ctx.lineWidth = 3.5;
+      strokeReticleCircle(view.gunX, view.gunY, radius);
+      ctx.strokeStyle = draw.gunColor;
+      ctx.lineWidth = 1.6;
+      strokeReticleCircle(view.gunX, view.gunY, radius);
+      return;
+    }
     const scale = 0.9 * draw.zoomScale;
     lastGunMarkerCol = draw.gunColor;
     ctx.globalAlpha = 0.55;

@@ -2314,6 +2314,8 @@ garage.attachPhoto({
   showroom,
   still: { renderer, camera, post, lighting, size: () => renderer.getSize(new THREE.Vector2()) },
 });
+const yardLockRay = new THREE.Vector3();
+const yardLockCenter = new THREE.Vector3();
 const mobileBattleInput = createMobileBattleInputAccess<MainEntity>({
   input,
   bus,
@@ -2326,7 +2328,16 @@ const mobileBattleInput = createMobileBattleInputAccess<MainEntity>({
   getTanks: () => game.tanks,
   getPlayer: () => game.player,
   getTankById: (id) => game.tankById.get(id) || null,
-  isVisible: playerTargetVisible,
+  isVisible: (target) => {
+    if (!playerTargetVisible(target)) return false;
+    if (!BRICK_YARD_TRIAL) return true;
+    if (!target.state) return false;
+    yardLockCenter.copy(target.state.pos);
+    yardLockCenter.y += target.spec.dims.heightM * 0.5;
+    yardLockRay.copy(yardLockCenter).sub(camera.position);
+    const distance = yardLockRay.length();
+    return distance > 0 && !worldRaycast(camera.position, yardLockRay.multiplyScalar(1 / distance), distance);
+  },
   pickTarget: pickMobileAutoAimTarget,
   targetCenter: mobileAutoAimCenter,
 });

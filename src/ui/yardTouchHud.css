@@ -69,7 +69,11 @@
   body.cot-yard-preview.cot-touch-layout .cot-touch :is(.autoaim, .scope) {
     bottom: calc(var(--yard-bottom) + 68px);
   }
-  body.cot-yard-preview.cot-touch-layout .cot-touch :is(.autoaim, .scope) .lb { display: none; }
+  body.cot-yard-preview.cot-touch-layout .cot-touch :is(.autoaim, .scope) .lb {
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
   body.cot-yard-preview.cot-touch-layout .cot-touch .joy {
     background: rgba(17, 22, 24, .36);
     box-shadow: none;

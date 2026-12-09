@@ -103,8 +103,12 @@ export function createMobileAutoAimRuntime<TTank extends AutoAimTank>({
     publish(target, target ? '' : 'NO TARGET NEAR RETICLE');
   });
 
+  const stopRelease = bus.on('ui:autoAimRelease', () => clear());
   const stopDestroyed = bus.on('tank:destroyed', (payload) => {
-    if (eventId(payload) === targetId) clear('TARGET DESTROYED');
+    const id = eventId(payload);
+    if (targetId === null) return;
+    if (id === targetId) clear('TARGET DESTROYED');
+    else if (id === getPlayer()?.id) clear();
   });
 
   const stopPhase = bus.on('phase:change', (payload) => {
@@ -133,6 +137,7 @@ export function createMobileAutoAimRuntime<TTank extends AutoAimTank>({
       if (disposed) return;
       disposed = true;
       stopToggle();
+      stopRelease();
       stopDestroyed();
       stopPhase();
       targetId = null;

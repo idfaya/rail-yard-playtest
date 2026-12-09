@@ -599,6 +599,13 @@ export function createTouchControls({
       aimPointer = e.pointerId; aimX = e.clientX; aimY = e.clientY;
     }
   });
+  // A scoped swipe covers less angle per pixel, including drag-to-fire.
+  const addTouchAim = (dx: number, dy: number, scale = 1): void => {
+    const precision = yard && isSniper() ? 0.62 : 1;
+    input.addVirtualAim(dx * scale * precision, dy * scale * precision);
+  };
+  let lockOverrideTravel = 0;
+  aimPad.addEventListener('pointerdown', () => { lockOverrideTravel = 0; });
   aimPad.addEventListener('pointermove', (e) => {
     const p = aimPts.get(e.pointerId);
     if (p) { p.x = e.clientX; p.y = e.clientY; }
@@ -613,7 +620,11 @@ export function createTouchControls({
     if (e.pointerId !== aimPointer) return;
     const dx = e.clientX - aimX, dy = e.clientY - aimY;
     aimX = e.clientX; aimY = e.clientY;
-    input.addVirtualAim(dx * 1.18, dy * 1.18);
+    if (yard && lockOverrideTravel < 8) {
+      lockOverrideTravel += Math.hypot(dx, dy);
+      if (lockOverrideTravel >= 8) bus.emit('ui:autoAimRelease', {});
+    }
+    addTouchAim(dx, dy, 1.18);
   });
   const endAim = (e: PointerEvent): void => {
     aimPts.delete(e.pointerId);
@@ -641,7 +652,10 @@ export function createTouchControls({
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   };
   const fireGesture = createMobileFireGesture({
-    onAim: (dx, dy) => input.addVirtualAim(dx, dy),
+    onAim: (dx, dy) => {
+      if (yard) bus.emit('ui:autoAimRelease', {});
+      addTouchAim(dx, dy);
+    },
     onFire: () => input.tapVirtual('fire'),
     onHoldStart: () => { input.pressVirtual('fire'); renderFireGesture(); },
     onHoldEnd: () => input.releaseVirtual('fire'),
