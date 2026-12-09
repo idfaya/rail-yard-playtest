@@ -5,6 +5,7 @@ import { applyRulesetToCombat, brickYardRuleset, rulesetUnlimitedFor } from './m
 import { createCombatState, resolveShellHit, startPostShotReload } from './damage.ts';
 import { consumeAmmunition } from './ammunition.ts';
 import { createShell } from './ballistics.ts';
+import { capturePenetrationPreview } from '../game/penetrationPreview.ts';
 
 const ruleset = brickYardRuleset();
 const { yardDefense: yard } = ruleset;
@@ -115,6 +116,21 @@ const lethal = impact(rack, 35, 'ammoRack', 25);
 assert.equal(lethal.ammoRacked, true);
 assert.equal(lethal.destroyed, true);
 assert.equal(rack.combat.hp, 0);
+
+const previewArmor = {
+  turretPivot: [0, 0, 0],
+  modules: [{ module: 'ammoRack', min: [-.5, .5, -.6], max: [.5, 1.5, 0] }],
+};
+const preview = capturePenetrationPreview(lethal, rack.state, previewArmor);
+assert.deepEqual(preview.entry, [0, 1, -1]);
+assert.deepEqual(preview.direction, [0, 0, 1]);
+assert.deepEqual(preview.markers, [{ name: 'ammoRack', kind: 'module', point: [0, 1, -.3], state: 'disabled' }]);
+const rotated = { ...rack.state, pos: new Vector3(18, 3, 12), yaw: Math.PI / 2 };
+const rotatedPreview = capturePenetrationPreview(lethal, rotated, previewArmor);
+for (const [index, value] of rotatedPreview.markers[0].point.entries()) {
+  assert.ok(Math.abs(value - preview.markers[0].point[index]) < 1e-10);
+}
+assert.equal(capturePenetrationPreview({ ...lethal, kind: 'nonpen' }, rack.state, previewArmor), null);
 
 const ammunition = makeTarget();
 assert.equal(rulesetUnlimitedFor(ruleset, ammunition), false);

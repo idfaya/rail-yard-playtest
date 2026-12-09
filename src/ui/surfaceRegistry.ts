@@ -233,6 +233,9 @@ export const SURFACE_REGISTRY = Object.freeze({
       { screen: 'battle', owner: HUD, surface: '.cot-dmgnum' },
     ],
   },
+  'penetration-preview': {
+    places: [{ screen: 'battle', owner: 'src/ui/livePenetrationPreview.ts', surface: '.cot-penetration-preview' }],
+  },
   /** One shot's record on its card, beside the outcome: the hull points it took off (owner 2026-10-31, "should show the
    *  amount u took off the enemy"; Main's ruling: the float is the live cue at the hit, the card the shot's record, two
    *  rows). The same figure as the float's for that hit, held the card's 7 s. */

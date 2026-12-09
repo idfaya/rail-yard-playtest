@@ -84,6 +84,7 @@ import { requestTankSelfRight, stepRolloverLifecycle } from '../sim/rollover.ts'
 import {
   createShell, stepShell, applyDispersion, guideShellToward, shellGravityMps2,
 } from '../sim/ballistics.ts';
+import { capturePenetrationPreview, type PenetrationPreview } from './penetrationPreview.ts';
 import { tankPoseFromState, traceTank, type ArmorPlateIntersection } from '../sim/armor.ts';
 import {
   createCombatState, resolveShellHit, resolvePlateStrike, resolveHeBurst, tickFire, tickModuleRepairs,
@@ -317,6 +318,7 @@ type SoloEntity = Omit<SoloPooledEntity, 'state' | 'combat' | 'specialAction'> &
 };
 
 interface SoloHitEvent extends HitEvent {
+  penetrationPreview?: PenetrationPreview;
   timeS?: number;
   attackerName?: string;
   attackerSpecId?: string;
@@ -1998,6 +2000,10 @@ function emitHitOutcome(game: SoloGameState, bus: EventBus, event: SoloHitEvent,
   shellSpec: KillSourceShell | null = null): void {
   const target = event.targetId ? game.tankById.get(event.targetId) || null : null;
   enrichHitEvent(game, event, target, shellSpec);
+  if (game.ruleset.yardDefense && isActiveSoloEntity(target) && event.attackerId === game.player?.id) {
+    const preview = capturePenetrationPreview(event, target.state, target.spec.armor);
+    if (preview) event.penetrationPreview = preview;
+  }
   game.killcam?.onShellHit(event, target);
   // the proving ground: the player's hit on a lane's hull or a plate, for the range card and the plates' faces
   if (game._provingPresentation && game._provingRange && event.attackerId === game.player?.id) {

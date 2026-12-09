@@ -1,3 +1,6 @@
+import type { ArmorModel } from '../sim/armor.ts';
+import type { PenetrationPreview } from '../game/penetrationPreview.ts';
+import { createLivePenetrationPreview } from './livePenetrationPreview.ts';
 import { weaponHitKind } from '../game/weaponHitKind.ts';
 import { hullPointsRemoved } from '../game/hullPointsRemoved.ts';
 import { shouldShowShotReadout, keepMissileDirectHit, MissileBlastLedger } from './shotReadoutPolicy.ts';
@@ -75,6 +78,7 @@ interface ModuleHit {
 }
 
 interface ShotHitEvent extends HitEventPresentation, ShotDiagramEvent {
+  readonly penetrationPreview?: PenetrationPreview;
   readonly shellId?: number;
   readonly kind: string;
   readonly attackerId?: EntityId | null;
@@ -284,6 +288,7 @@ interface SummaryTeamRow extends EndScreenTeamRow {
 }
 
 interface PresentationTankSpec extends ShotDiagramSpec {
+  readonly armor?: ArmorModel;
   readonly name: string;
   readonly dims: {
     readonly widthM: number;
@@ -1063,6 +1068,7 @@ export function createShotInfo(bus: EventBus): ShotInfoRuntime {
 
   const root = el('div', 'cot-si');
   const cardHost = el('div', 'cot-si-cardhost', root);
+  let livePreview: ReturnType<typeof createLivePenetrationPreview> | null = null;
   cardHost.setAttribute('role', 'status');
   cardHost.setAttribute('aria-live', 'polite');
   const logPanel = el('div', 'cot-si-log', root);
@@ -1822,7 +1828,16 @@ export function createShotInfo(bus: EventBus): ShotInfoRuntime {
       if (shotLog.length > 6) shotLog.pop();
     }
     allShots.push({ ev, cls: outcome });
-    showCard(ev, outcome);
+    if (ev.penetrationPreview && ev.targetSpecId) {
+      livePreview ??= createLivePenetrationPreview(root);
+      const spec = presentationSpec(ev.targetSpecId);
+      const shown = livePreview.show(ev.targetSpecId, spec, ev.penetrationPreview, !!ev.destroyed);
+      if (shown) {
+        clearCardTimers();
+        currentPrimary = null;
+        cardHost.replaceChildren();
+      } else showCard(ev, outcome);
+    } else showCard(ev, outcome);
     if (logOpen) renderLog();
   }
 
@@ -2002,7 +2017,7 @@ export function createShotInfo(bus: EventBus): ShotInfoRuntime {
     reportFlushTimer = setTimeout(decide, 600);
   }
 
-  bus.on('killcam:begin', () => { kcReplayActive = true; });
+  bus.on('killcam:begin', () => { kcReplayActive = true; livePreview?.hide(); });
   bus.on('killcam:done', () => {
     kcReplayActive = false;
     if (pendingReport !== null && !endingBeatActive) flushReport();
@@ -2106,6 +2121,7 @@ export function createShotInfo(bus: EventBus): ShotInfoRuntime {
       while (cardHost.firstChild) cardHost.firstChild.remove();
       clearToasts();
       clearCardTimers(); currentPrimary = null; missileBlasts.clear();
+      livePreview?.hide();
       shotLog.length = 0;
       allShots.length = 0;
       receivedLog.length = 0;
