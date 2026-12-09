@@ -1410,6 +1410,28 @@ export function resolvePlateStrike(shell: DamageShell, hit: PlateHit, targetId: 
   return event;
 }
 
+/** A yard round stops on the first contact and removes one hit from a live, unshielded tank. */
+export function resolveYardShellHit(
+  shell: DamageShell,
+  target: DamageTarget,
+  hit: ArmorHit,
+  vulnerable: boolean,
+): HitEvent {
+  const event = baseEvent(shell, target.id);
+  shell.dead = true;
+  event.pos = [hit.point.x, hit.point.y, hit.point.z];
+  if (hit.kind === 'plate') stampImpact(event, hit, 0, 0);
+  if (vulnerable && !target.combat.destroyed) {
+    event.kind = 'pen';
+    event.damage = event.hpRemoved = 1;
+    target.combat.hp = Math.max(0, target.combat.hp - 1);
+    target.combat.destroyed = target.combat.hp === 0;
+    event.destroyed = target.combat.destroyed;
+  }
+  event.targetHpAfter = target.combat.hp;
+  return event;
+}
+
 export function resolveShellHit(
   shell: DamageShell,
   target: DamageTarget,

@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node rail-yard/build.mjs",
     "preview": "vite preview --config rail-yard/native.vite.config.ts --outDir dist",
-    "test": "node src/world/brickYard.selftest.mjs && node src/game/soloBattleLoadingRuntime.selftest.mjs"
+    "test": "node src/world/brickYard.selftest.mjs && node src/sim/brickYardCombat.selftest.mjs && node src/game/soloBattleLoadingRuntime.selftest.mjs"
   },
   "dependencies": {
     "three": "0.185.1"

@@ -1482,6 +1482,7 @@
   "hud.modeStatus.flags": "先夺 {target} 面旗",
   "hud.modeStatus.control": "先得 {target} 分",
   "hud.modeStatus.goals": "先进 {target} 球",
+  "hud.lives": "生命",
   "hud.modeStatus.brickYard": "守住基地",
   "hud.modeStatus.horde": "第 {wave} 波 · {alive} 名敌人 · 弹药 {ammo} / {capacity}",
   "hud.modeStatus.hordeWave": "第 {wave} 波 · {alive} 名敌人",

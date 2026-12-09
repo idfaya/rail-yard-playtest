@@ -14,10 +14,11 @@ import { applyJuggernautScale } from './juggernautScale.ts';
 import { botDriven } from './botDriven.ts';
 import type { MatchPlacement } from './matchPlacement.ts';
 import { placementTankRadius } from './hullRadius.ts';
+import { YARD_DEPLOYMENT } from './brickYardLayout.ts';
 import { ASSAULT_LINE_FRACTIONS } from './assaultLines.ts';
 import { MATCH_MODE_ARENA_HALF_EXTENT_M as WORLD_MARGIN_M } from './matchObjectiveLayouts.ts';
 import {
-  BRICK_YARD_BASE, FLAG_CARRIER_SPEED_SCALE, HUNT_RULES, RULESET_SCORE_TARGETS, matchRulesetFor, type MatchRuleset,
+  BRICK_YARD_BASE, FLAG_CARRIER_SPEED_SCALE, HUNT_RULES, RULESET_SCORE_TARGETS, matchRulesetFor, type MatchRuleset, type YardEnemyProfile,
   assaultWaveHealthScale, cacheHealChance, hordeMaxAlive, hordeWaveHealthScale, hordeWaveSpecial, hordeWaveSpeedScale,
   hordeTrickleS, hordeWaveTotal, MARS_DEFAULT_RULES, GUN_GAME_WEAPONS, rulesetSeatHullScale, type ArrivalRules, type RulesetPhysics,
 } from './matchRuleset.ts';
@@ -100,6 +101,7 @@ export interface MatchModeEntity {
   input?: {aimPoint?:Vec3Like};
   aerial?: AerialView;
   modeActive?: boolean;
+  yardEnemy?: YardEnemyProfile;
   modeSpeedMultiplier?: number;
   /** The destination both builders' mode route push last sent this bot; a revive clears it (the next push lands). */
   _modeTargetX?: number;
@@ -233,7 +235,7 @@ export interface MatchModePresentationState {
   spawns: SpawnMarkerState[];
   horde: {
     wave: number;
-    waveLimit?: number;
+    yardLives?: number;
     alive: number;
     /** The wave's total (every hostile it brings, the queued ones included). */
     total: number;
@@ -394,7 +396,8 @@ export interface MatchModeController<
   readonly usesElimination: boolean;
   /** Confirmed enemy destruction; ignored for goals/captures and duplicate receipts. */
   recordDestruction(victimId: string, killerId: string | null): void;
-  recordYardImpact(shooterId: string, x: number, z: number): void;
+  recordYardImpact(): void;
+  yardShielded(entityId: string, timeS: number): boolean;
   step(dt: number, timeS: number): MatchModeResult | null;
   requestSupply(entityId:string,kind:'ammo'|'heal',timeS:number):boolean;
   tryHitBall(shell: { dead?: boolean; prevPos: Vec3Like; pos: Vec3Like; vel: Vec3Like;
@@ -480,13 +483,10 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
   const hordeRules = ruleset.horde ?? matchRulesetFor('endless_horde').horde!;
   const yard = ruleset.yardDefense;
   let yardPostHit = false;
-  let yardBreachAtS: number | null = null;
-
-  const recordYardImpact = (shooterId: string, x: number, z: number): void => {
-    const shooter = entityById.get(shooterId);
-    if (yard && shooter && teamOf(shooter) === 'bravo'
-      && (x - BRICK_YARD_BASE.x) ** 2 + (z - BRICK_YARD_BASE.z) ** 2 <= yard.postRadiusM ** 2) yardPostHit = true;
-  };
+  let yardLives = yard?.lives ?? 0;
+  let yardShieldUntil = yard?.spawnShieldS ?? 0;
+  let yardArrivals = 0;
+  let yardPortal = 0;
   const infectionStamped=new WeakSet<object>();
   // a wave mode's hostiles reload slower (the Horde's or Frontline's hostileReloadScale), stamped once per combat state
   // like the infection's
@@ -723,7 +723,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
         return { team, x: at.x, y: terrainHeight(at.x, at.z) + 0.1, z: at.z };
       }),
     horde: id === 'endless_horde' || id === 'frontline_assault' ? {
-      wave, ...(yard ? { waveLimit: yard.waves } : {}), alive: 0, total: 0, nextWaveInS: 0, healChance: 0,
+      wave, ...(yard ? { yardLives } : {}), alive: 0, total: 0, nextWaveInS: 0, healChance: 0,
     } : null,
     line: id === 'frontline_assault' ? { index: 0, total: ASSAULT_LINE_FRACTIONS.length, holdS: 0 } : null,
     pickups,
@@ -783,7 +783,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     // a director's point (an arrival ring, a line slot, the kick-off) keeps its own rules; a revive at the hull's own
     // spawn or its flag / ball revive slot keeps the ruleset's safe radius from live enemies (respawnSafeM) while the
     // rings within 2.5 times it hold one, else stands on its spawn as before
-    const safeM = at ? null : ruleset.respawnSafeM ?? null;
+    const safeM = at || yard ? null : ruleset.respawnSafeM ?? null;
     if (!at && flagRespawnBackM != null) at = flagRespawnSpot(entity, flagRespawnBackM);
     if (!at && ballRespawnBackM != null) at = ballRespawnSpot(entity, ballRespawnBackM);
     const spawn = at ?? spawns.get(entity.id);
@@ -801,6 +801,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     entity._modeTargetX = undefined;
     entity._modeTargetZ = undefined;
     revive(entity, safeSpawn, healthScale);
+    if (yard && teamOf(entity) === 'alpha') yardShieldUntil = placementTimeS + yard.spawnShieldS;
     restedAt.delete(entity.id);
     if (entity.bot && teamOf(entity) === 'bravo') {
       let anchor = huntAnchor.get(entity.id);
@@ -1006,8 +1007,33 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     const stalled = arrivalStalledAtS != null && placementTimeS - arrivalStalledAtS >= hordeRules.trickleS * hordeRules.stallTrickles
       && livingHordeEnemyCount() === 0;
     const straggler = strandedPending > 0;
-    let at = yard ? null : arrivalPoint(entity, straggler ? strandedArrival : hordeRules, stalled, null, hordeWaveSpeedScale(hordeRules, wave));
-    if (!at && straggler && !yard) at = arrivalPoint(entity, hordeRules, stalled, null, hordeWaveSpeedScale(hordeRules, wave));
+    if (yard) {
+      const ports = YARD_DEPLOYMENT.bravo;
+      for (let offset = 0; offset < ports.length; offset++) {
+        const index = (yardPortal + offset) % ports.length;
+        const spawn = ports[index];
+        const occupied = entities.some(other => other !== entity && other.modeActive !== false && !other.combat.destroyed
+          && squaredDistance(other, spawn.x, spawn.z) < hordeRules.spawnMinHumanM ** 2);
+        if (occupied) continue;
+        const profile = yard.enemies[yardArrivals];
+        if (!profile) return false;
+        reviveAtSpawn(entity, 1, spawn);
+        if (respawnAt.has(entity.id)) {
+          // Yard arrivals retry through the hostile queue so they retain their deck position.
+          respawnAt.delete(entity.id);
+          return false;
+        }
+        entity.yardEnemy = profile;
+        entity.combat.hp = entity.combat.maxHp = profile.hits;
+        stampPhysics(entity, baseSpeed * profile.speed);
+        yardArrivals++;
+        yardPortal = (index + 1) % ports.length;
+        return true;
+      }
+      return false;
+    }
+    let at = arrivalPoint(entity, straggler ? strandedArrival : hordeRules, stalled, null, hordeWaveSpeedScale(hordeRules, wave));
+    if (!at && straggler) at = arrivalPoint(entity, hordeRules, stalled, null, hordeWaveSpeedScale(hordeRules, wave));
     if (!at) {
       const base = spawns.get(entity.id);
       if (base && arrivalClear(base.x, base.z, hordeRules, stalled)) at = base;
@@ -1034,7 +1060,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     hordeSpecial = hordeWaveSpecial(hordeRules, wave);
     runnerWave = hordeSpecial === 'runner';
     const total = hordeWaveTotal(hordeRules, wave, hordeHumans);
-    const opening = Math.min(hordeAliveCap, total);
+    const opening = Math.min(yard ? YARD_DEPLOYMENT.bravo.length : hordeAliveCap, total);
     // the zombies' fodder hull (the revive's stamp multiplies by the humans' hpScale, so this divides it back out)
     hordeHealthScale = hordeWaveHealthScale(ruleset, hordeRules, wave);
     // the fallen allies stand up first, so every arrival is placed clear of each living alpha hull (round 2: allies
@@ -1060,7 +1086,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
       state.horde.healChance = cacheHealChance(ruleset, wave);
     }
     publishHorde();
-    emit('mode_wave_started', { wave, enemies: total, total, opening, special: hordeSpecial, healthScale: hordeHealthScale });
+    if (!yard) emit('mode_wave_started', { wave, enemies: total, total, opening, special: hordeSpecial, healthScale: hordeHealthScale });
   };
   /** The trickle: while some of the wave is queued and the field is short, the longest-rested identity arrives. */
   const trickleHorde = (timeS: number, alive: number): void => {
@@ -1082,8 +1108,8 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     // the draw is kept under unlimited rounds (every cache a repair), so the seeded stream does not shift
     const healChance = state.horde?.healChance ?? cacheHealChance(ruleset, wave);
     const kind: PickupState['kind'] = rng() < healChance ? 'heal' : 'ammo';
-    const along = (rng() * 2 - 1) * (yard?.pickupSpreadM ?? Math.min(145, axisLength * 0.28));
-    const lateral = (rng() * 2 - 1) * (yard?.pickupSpreadM ?? 135);
+    const along = (rng() * 2 - 1) * Math.min(145, axisLength * 0.28);
+    const lateral = (rng() * 2 - 1) * 135;
     let x = Math.max(-WORLD_MARGIN_M, Math.min(WORLD_MARGIN_M,
       midX + axisX * along + lateralX * lateral));
     let z = Math.max(-WORLD_MARGIN_M, Math.min(WORLD_MARGIN_M,
@@ -1442,6 +1468,12 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
       spawns.set(entity.id, { ...centers.bravo });
       stampPhysics(entity);
       emit('mode_infected', { id: entity.id, team: 'bravo' });
+    }
+    if (yard) {
+      if (teamOf(entity) !== 'alpha') return;
+      yardLives--;
+      if (state.horde) state.horde.yardLives = yardLives;
+      if (yardLives <= 0) return;
     }
     if (ruleset.respawnS != null) respawnAt.set(entity.id, { atS: timeS + ruleset.respawnS, healthScale: 1 });
   };
@@ -1861,15 +1893,15 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
   const stepHorde = (timeS: number): MatchModeResult | null => {
     const humansAlive = teams.alpha.some((entity) => entity.modeActive !== false &&
       !entity.combat.destroyed && !entity.bot);
-    if (!humansAlive) return finish('bravo', 'horde_overrun');
     if (yard) {
-      const overrun = hordeEnemies.some((enemy) => enemy.modeActive !== false && !enemy.combat.destroyed
+      if (yardPostHit || yardLives <= 0) return finish('bravo', 'horde_overrun');
+      if (yardZone) yardZone.contested = hordeEnemies.some(enemy => enemy.modeActive !== false && !enemy.combat.destroyed
         && squaredDistance(enemy, BRICK_YARD_BASE.x, BRICK_YARD_BASE.z) <= yard.breachRadiusM ** 2);
-      yardBreachAtS = overrun ? yardBreachAtS ?? timeS : null;
-      if (yardZone) yardZone.contested = overrun;
-      if (yardPostHit || (yardBreachAtS != null && timeS - yardBreachAtS >= yard.breachS)) return finish('bravo', 'horde_overrun');
-      if (wave >= yard.waves && hordeQueued <= 0 && livingHordeEnemyCount() === 0) return finish('alpha', 'line_held');
+      trickleHorde(timeS, livingHordeEnemyCount());
+      publishHorde();
+      return state.horde?.remaining === 0 ? finish('alpha', 'line_held') : null;
     }
+    if (!humansAlive) return finish('bravo', 'horde_overrun');
     recycleStranded(timeS);
     trickleHorde(timeS, livingHordeEnemyCount());
     publishHorde();
@@ -2476,7 +2508,11 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     ruleset,
     state,
     usesElimination: id === 'standard' || id === 'realistic',
-    recordYardImpact,
+    recordYardImpact() { if (yard) yardPostHit = true; },
+    yardShielded(entityId, timeS) {
+      const entity = yard && entityById.get(entityId);
+      return !!entity && teamOf(entity) === 'alpha' && timeS < yardShieldUntil;
+    },
     recordDestruction(victimId, killerId) {
       if (result || (objective !== 'zone_control' && !['drone', 'gun_game', 'juggernaut', 'realistic', 'ac130'].includes(id)) || !killerId || killerId === victimId || scoredDeaths.has(victimId)) return;
       const victim=entities.find(entity=>entity.id===victimId);

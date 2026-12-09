@@ -89,6 +89,7 @@ export const SURFACE_REGISTRY = Object.freeze({
       { screen: 'end', owner: END, surface: '.es-score' },
     ],
   },
+  lives: { places: [{ screen: 'battle', owner: HUD, surface: '.cot-top .fg', states: ['brick-yard'] }] },
   clock: {
     glyph: DATUM_GLYPHS.clock,
     places: [

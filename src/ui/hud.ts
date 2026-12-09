@@ -257,7 +257,7 @@ export interface HudMatchModeState extends ObjectiveStateView {
   target?: number;
   playerAmmo?: number;
   playerAmmoCapacity?: number;
-  horde?: { wave?: number; waveLimit?: number; alive?: number; nextWaveInS?: number; total?: number; queued?: number; remaining?: number;
+  horde?: { wave?: number; yardLives?: number; alive?: number; nextWaveInS?: number; total?: number; queued?: number; remaining?: number;
     special?: 'runner' | 'swarm' | null } | null;
   line?: { index?: number; total?: number; holdS?: number } | null;
 }
@@ -2852,7 +2852,7 @@ export function initHud(bus: EventBus): HudRuntime {
     },
     /** A destroyed player in a reviving mode sees the seconds to the revive, never a garage bar. */
     onDestroyed(id: string | null | undefined): void {
-      if (playerId == null || id !== playerId) return;
+      if (playerId == null || id !== playerId || liveRuleset?.yardDefense) return;
       reviveCountdown.start();
     },
     /** Frame-driven fallback: a death the bus never announced (debug kills) still counts down. */
@@ -3929,6 +3929,7 @@ export function initHud(bus: EventBus): HudRuntime {
   // (the objective names the win condition, never the side's own score: "CONTROL 2 / 750" repeated the score plate's 2,
   // UI-LOCKDOWN B3; the Horde's waves and the special modes' own figures are the plate's no figure)
   function modeStatusCopy(modeState: HudMatchModeState): string {
+    if (modeState.horde?.yardLives != null) return t('hud.modeStatus.brickYard');
     const special = additionalModeStatusCopy(modeState);
     if (special !== null) return special;
     if (modeState.id === 'standard') return t('hud.modeStatus.eliminate', {target:String(modeState.target || 0)});
@@ -3974,7 +3975,7 @@ export function initHud(bus: EventBus): HudRuntime {
     modeStatusEl.dataset.mode = modeId;
     // (the glyph in the mode's own hue, components.css data-mode-tone: owner 2026-10-25)
     modeStatusEl.dataset.modeTone = modeId;
-    const modeName = liveRuleset?.yardDefense ? t('hud.modeStatus.brickYard') : t(`playMenu.matchMode.${modeId}.label`);
+    const modeName = modeState.horde?.yardLives != null ? t('hud.modeStatus.brickYard') : t(`playMenu.matchMode.${modeId}.label`);
     modeStatusEl.dataset.tip = modeName;
     modeStatusName.textContent = modeName;
     setObjectiveValue(modeStatusValue, copy, modeId === 'frontline_assault' ? FRONTLINE_MARKS : []);
@@ -3997,7 +3998,7 @@ export function initHud(bus: EventBus): HudRuntime {
     const enemyTeam = ownTeam === 'alpha' ? 'bravo' : 'alpha';
     const horde = modeState.id === 'endless_horde' ? modeState.horde : null;
     // the Horde (gameplay-modes-228): WAVE 7 on the own side, the hostiles still to destroy of the wave's total on the other
-    const ownScore = horde ? (horde.waveLimit ? `${horde.wave || 1}/${horde.waveLimit}` : String(horde.wave || 1))
+    const ownScore = horde ? String(horde.yardLives ?? horde.wave ?? 1)
       : Math.round(modeState.score?.[ownTeam] || 0);
     const remaining = horde ? Math.round(horde.remaining ?? horde.alive ?? 0) : 0;
     const enemyScore = horde
@@ -4009,6 +4010,8 @@ export function initHud(bus: EventBus): HudRuntime {
     const score = `${modeState.id}|${ownScore}:${enemyScore}|${tally.allyAlive}/${tally.allyTotal}|${tally.enemyAlive}/${tally.enemyTotal}|${frontlineAlive}`;
     if (score !== lastScore) {
       fgEl.textContent = String(ownScore);
+      if (horde?.yardLives != null) markDatum(fgEl, 'lives');
+      else fgEl.removeAttribute('data-datum');
       fgEl.classList.toggle('wave', !!horde);
       feEl.textContent = horde && horde.total ? String(remaining) : String(enemyScore);
       // the wave's total rides small beside the count still standing, so "30 / 30" fits the score slot on one line
@@ -4022,7 +4025,8 @@ export function initHud(bus: EventBus): HudRuntime {
       const target = modeState.target || 0;
       if (horde) setScoreBars(0, horde.total ? remaining / horde.total : 0);
       else setScoreBars(target > 0 ? Number(ownScore) / target : 0, target > 0 ? Number(enemyScore) / target : 0);
-      allyLabelEl.textContent = horde ? (horde.special ? t(`hud.waveSpecial.${horde.special}`) : t('hud.wave')) : allyLabel();
+      allyLabelEl.textContent = horde?.yardLives != null ? t('hud.lives')
+        : horde ? (horde.special ? t(`hud.waveSpecial.${horde.special}`) : t('hud.wave')) : allyLabel();
       enemyLabelEl.textContent = horde ? t('hud.remaining') : enemyLabel();
       allyLabelEl.toggleAttribute('data-default', !horde);
       enemyLabelEl.toggleAttribute('data-default', !horde);
@@ -4049,6 +4053,7 @@ export function initHud(bus: EventBus): HudRuntime {
     const score = `${allyKills}:${enemyKills}|${tally.allyAlive}/${tally.allyTotal}|${tally.enemyAlive}/${tally.enemyTotal}`;
     if (score !== lastScore) {
       fgEl.textContent = String(allyKills);
+      fgEl.removeAttribute('data-datum');
       feEl.textContent = String(enemyKills);
       setScoreBars(tally.enemyTotal ? allyKills / tally.enemyTotal : 0, tally.allyTotal ? enemyKills / tally.allyTotal : 0);
       allyLabelEl.textContent = allyLabel();
@@ -8992,7 +8997,8 @@ export function initHud(bus: EventBus): HudRuntime {
   function updateAimPresentation(frame: HudFrame, state: HudFrameUpdateState): void {
     const aim = (!state.advancing && forced) ? forced : (frame.aim || {});
     assembleAimView(state.camera, aim);
-    reviveCountdown.observe(frame.player?.combat?.destroyed === true);
+    const lives = frame.matchModeState?.horde?.yardLives;
+    reviveCountdown.observe(frame.player?.combat?.destroyed === true && lives !== 0);
     aimView.selfRightLabel = frame.player?.combat?.destroyed !== true &&
       canSelfRightTank(frame.player?.state)
       ? (frame.selfRightKeyLabel || 'F')

@@ -68,7 +68,7 @@ interface BattleActionGame<TEntity extends BattleActionEntity> {
   timeS: number;
   player: TEntity | null;
   /** The ruleset in force (sim/matchRuleset.ts); Turbo Ball switches consumables off. */
-  ruleset?: { consumables: boolean; ammo?: string; aerial?: string | null } | null;
+  ruleset?: { consumables: boolean; ammo?: string; aerial?: string | null; yardDefense?: object } | null;
 }
 
 interface ActionInput {
@@ -151,15 +151,20 @@ export function createPlayerBattleActions<TEntity extends BattleActionEntity>({
   };
   /** The local entity's rounds are unlimited (the ruleset's mark, per entity: matchRuleset rulesetUnlimitedFor). */
   const unlimitedCards = (): boolean => rules.rulesetUnlimitedFor(game.ruleset, game.player);
+  const shownShellCount = (shells: readonly ActionShell[]): number =>
+    game.ruleset?.yardDefense ? Math.min(1, shells.length) : shells.length;
   const syncShellCards = (): void => {
     const combat = game.player?.combat;
     if (!combat || !Array.isArray(combat.ammo)) return;
     const unlimited = unlimitedCards();
     const shells = game.player?.spec.gun.shells;
-    if (shells && shells !== lastShells) {
+    if (shells && (shells !== lastShells || shellCards.length !== shownShellCount(shells))) {
       lastShells = shells; shellCards.length = 0;
-      for (const shell of shells) shellCards.push({ name: shell.name, type: shell.guided ? 'ATGM' : shell.type,
+      for (let slot = 0; slot < shownShellCount(shells); slot++) {
+        const shell = shells[slot];
+        shellCards.push({ name: shell.name, type: shell.guided ? 'ATGM' : shell.type,
         dmg: shell.dmg, penLabel: `${Math.round(shell.pen100Mm)} mm`, count: rules.shellAmmunitionCapacity(shell), ...(unlimited ? { unlimited: true } : {}) });
+      }
     }
     for (let slot = 0; slot < shellCards.length; slot++) {
       shellCards[slot].count = Math.max(0, Math.floor(combat.ammo[slot] || 0));
@@ -417,7 +422,8 @@ export function createPlayerBattleActions<TEntity extends BattleActionEntity>({
       lastShells = spec.gun.shells;
       lastSpec = spec as { id?: string; era?: string; role?: string };
       shellCards.length = 0;
-      for (const shell of spec.gun.shells) {
+      for (let slot = 0; slot < shownShellCount(spec.gun.shells); slot++) {
+        const shell = spec.gun.shells[slot];
         shellCards.push({
           name: shell.name,
           // HEAT is the guided round's warhead behavior, not its delivery

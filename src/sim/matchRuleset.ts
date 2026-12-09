@@ -1114,12 +1114,15 @@ export interface MatchRuleset {
   /** Endless Horde wave law. */
   readonly horde: HordeRules | null;
   readonly yardDefense?: {
-    waves: number;
+    lives: number;
+    spawnShieldS: number;
     playableHalfExtentM: number;
-    postRadiusM: number;
     breachRadiusM: number;
-    breachS: number;
-    pickupSpreadM: number;
+    playerShotMps: number;
+    playerShotDelayS: number;
+    projectileClearanceM: number;
+    baseAimRangeM: number;
+    enemies: readonly YardEnemyProfile[];
   };
   /** Enemy country id under MONO-NATION (null = AUTO, or the operation decides); RANDOM ignores it. */
   readonly enemyNation: string | null;
@@ -1690,7 +1693,25 @@ export function rulesetBattlefield(mode: GameModeId): string | null {
   return BASE_RULESETS[mode]?.provingGround?.mapId ?? null;
 }
 
-/** Brick Assembly Yard uses the standard tank tuning with a finite Horde deck. */
+export interface YardEnemyProfile {
+  readonly hits: number;
+  readonly speed: number;
+  readonly shotMps: number;
+  readonly shotDelayS: number;
+}
+
+const yardScout = Object.freeze({ hits: 1, speed: .78, shotMps: 114, shotDelayS: 1.25 });
+const yardRunner = Object.freeze({ hits: 1, speed: 1.45, shotMps: 114, shotDelayS: 1.1 });
+const yardGunner = Object.freeze({ hits: 1, speed: .88, shotMps: 192, shotDelayS: .85 });
+const yardHeavy = Object.freeze({ hits: 4, speed: .78, shotMps: 114, shotDelayS: 1.35 });
+// One original encounter for the yard. Pool seats rotate through this deck as tanks arrive.
+const yardEnemies = Object.freeze([
+  yardScout, yardScout, yardRunner, yardScout, yardGunner,
+  yardScout, yardRunner, yardScout, yardHeavy, yardGunner,
+  yardScout, yardRunner, yardGunner, yardScout, yardHeavy,
+  yardRunner, yardScout, yardGunner, yardHeavy, yardRunner,
+]);
+
 export function brickYardRuleset(): MatchRuleset {
   const horde = BASE_RULESETS.endless_horde.horde!;
   return {
@@ -1698,16 +1719,22 @@ export function brickYardRuleset(): MatchRuleset {
     mode: 'endless_horde',
     records: false,
     allies: 0,
-    enemies: 3,
+    enemies: 4,
     timeLimitS: null,
-    respawnS: null,
+    respawnS: 1.2,
+    ammo: 'unlimited',
+    equipmentSlots: 0,
+    consumables: false,
+    criticalDamage: false,
+    destruction: DESTRUCTION_OFF,
     yardDefense: Object.freeze({
-      waves: 3, playableHalfExtentM: YARD_BOARD_HALF_M,
-      postRadiusM: 4, breachRadiusM: 7, breachS: 8, pickupSpreadM: 32,
+      lives: 3, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
+      playerShotMps: 156, playerShotDelayS: .16, projectileClearanceM: 1,
+      baseAimRangeM: 54, enemies: yardEnemies,
     }),
     horde: Object.freeze({
-      ...horde, waveSize: 3, waveStep: 1, waveCurve: .2, maxAlive: 3,
-      trickleS: 3, intermissionS: 5, spawnMinHumanM: 14, spawnOutOfSight: false,
+      ...horde, waveSize: yardEnemies.length, waveStep: 0, waveCurve: 0, maxAlive: 4,
+      trickleS: 2, recycleAfterS: 1, strandedS: 0, spawnMinHumanM: 14, spawnOutOfSight: false,
       hostileHpScale: 1, hpPerWave: 0, speedPerWave: 0,
     }),
     bots: BASE_RULESETS.endless_horde.bots,
@@ -2080,6 +2107,11 @@ export function applyRulesetToCombat(
   if (scale !== 1) {
     combat.maxHp = Math.max(1, Math.round(combat.maxHp * scale));
     combat.hp = combat.maxHp;
+  }
+  if (ruleset.yardDefense) {
+    combat.hp = combat.maxHp = 1;
+    combat.ammo.fill(0, 1);
+    combat.ammoCapacity.fill(0, 1);
   }
   combat.modeDamageTakenScale = ruleset.damageScale;
   combat.modeCriticalDamage = ruleset.criticalDamage;

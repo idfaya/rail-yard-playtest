@@ -48,7 +48,7 @@ import type {
 import {
   applyRulesetToCombat, brickYardRuleset, endingHoldExpired, matchRulesetFor, refillUnlimitedAmmunition, rulesetBotDifficulty,
   rulesetBotDoctrine, rulesetObjectiveAxisM, rulesetRoutePush, rulesetVerdictSide,
-  rulesetLoadout, rulesetSeatHullScale, rulesetUnlimitedFor, watchRulesetFor, type MatchRuleset, type RulesetPhysics, type TeamArrangement } from '../sim/matchRuleset.ts';
+  rulesetLoadout, rulesetSeatHullScale, rulesetUnlimitedFor, watchRulesetFor, type MatchRuleset, type RulesetPhysics, type TeamArrangement, type YardEnemyProfile } from '../sim/matchRuleset.ts';
 import { prepareWatchSeat, verdictSeat, watchViewer, type WatchSession } from './watchSeat.ts';
 import { campaignRulesetInput } from './campaignOperations.ts';
 import {
@@ -86,7 +86,7 @@ import {
 } from '../sim/ballistics.ts';
 import { tankPoseFromState, traceTank, type ArmorPlateIntersection } from '../sim/armor.ts';
 import {
-  createCombatState, resolveShellHit, resolvePlateStrike, resolveHeBurst, tickFire, tickModuleRepairs,
+  createCombatState, resolveShellHit, resolveYardShellHit, resolvePlateStrike, resolveHeBurst, tickFire, tickModuleRepairs,
   selectFirstAvailableShell, selectShell, startPostShotReload, tickReload, isHeClass,
   startMagazineReload, selectedWeaponModuleState, mainWeaponModuleState, hullDamageTaken,
 } from '../sim/damage.ts';
@@ -311,6 +311,7 @@ type SoloPooledEntity = Omit<RosterEntity,
   };
 
 type SoloEntity = Omit<SoloPooledEntity, 'state' | 'combat' | 'specialAction'> & {
+  yardEnemy?: YardEnemyProfile;
   state: TankState;
   combat: SoloCombatState;
   specialAction: SpecialActionState;
@@ -2051,12 +2052,13 @@ function announceDestroyed(
 function readyShellForFire(
   entity: SoloEntity,
   bus: EventBus,
+  yard: boolean,
 ): DamageShellSpec | null {
   const combat = entity.combat;
   if (entity.aerial?.kind === 'drone' && entity.aerial.active) return null;
   if (!entity.input.fire || combat.destroyed) return null;
   const maximumSlot = entity.spec.gun.shells.length - 1;
-  const requestedSlot = Math.max(
+  const requestedSlot = yard ? 0 : Math.max(
     0,
     Math.min(Math.min(2, maximumSlot), entity.input.shellSlot | 0),
   );
@@ -2143,7 +2145,7 @@ function emitShellFired(
   _firedEv.muzzleIndex = muzzleIndex;
   _firedEv.recoilScale = recoilScale;
   _firedEv.caliberMm = shellSpec.caliberMm;
-  _firedEv.velocityMps = shellSpec.velocityMps;
+  _firedEv.velocityMps = game.ruleset.yardDefense ? shell.vel.length() : shellSpec.velocityMps;
   _firedEv.blastRadiusM = shellSpec.blastRadiusM;
   _firedEv.timeS = game.timeS;
   _firedEv.muzzlePos[0] = _muzzle.x;
@@ -2172,13 +2174,17 @@ function tryFire(
   bus: EventBus,
   rig: CameraRig | null,
 ): void {
-  const shellSpec = readyShellForFire(entity, bus);
+  const yard = game.ruleset.yardDefense;
+  if (yard && game.shells.some(shell => !shell.dead && shell.shooterId === entity.id)) return;
+  const shellSpec = readyShellForFire(entity, bus, !!yard);
   if (!shellSpec) return;
   const muzzleIndex = prepareMuzzleDirection(entity, shellSpec);
   if (muzzleIndex == null) return;
-  let dispersion = computeDispersionRadM(entity.spec, entity.state, 100) / 200;
-  if (mainWeaponModuleState(entity.combat) === 'yellow') dispersion *= 2;
-  applyDispersion(_dir, dispersion, game.combatRng);
+  if (!yard) {
+    let dispersion = computeDispersionRadM(entity.spec, entity.state, 100) / 200;
+    if (mainWeaponModuleState(entity.combat) === 'yellow') dispersion *= 2;
+    applyDispersion(_dir, dispersion, game.combatRng);
+  }
   const firedSlot = entity.combat.shellSlot;
   if (!consumeAmmunition(entity.combat, firedSlot)) return;
   const shell = acquireShell(
@@ -2194,11 +2200,16 @@ function tryFire(
   shell.gravityMps2 = shellGravityMps2(shellSpec) * (Number.isFinite(entity.modeGravityScale) ? entity.modeGravityScale! : 1);
   // ... only where the entity really refills (the AC-130's escorts never do: sim/matchRuleset rulesetUnlimitedFor)
   if (rulesetUnlimitedFor(game.ruleset, entity)) refillUnlimitedAmmunition(game.ruleset, entity.combat, firedSlot);
+  if (yard) {
+    shell.vel.copy(_dir).multiplyScalar(entity.yardEnemy?.shotMps ?? yard.playerShotMps);
+    shell.gravityMps2 = 0;
+  }
   game.shells.push(shell);
   const recoilScale = shotRecoilScale(entity.spec, shellSpec);
   if (!isGunship(entity)) applyShotFeedback(entity, shellSpec, muzzleIndex, recoilScale, rig);
   emitShellFired(game, entity, shell, shellSpec, muzzleIndex, recoilScale, bus);
   startPostShotReload(entity.combat, entity.spec);
+  if (yard) entity.combat.reload.t = entity.combat.reload.totalS = entity.yardEnemy?.shotDelayS ?? yard.playerShotDelayS;
   if (!hasAmmunition(entity.combat, firedSlot)) {
     const fallbackSlot = selectFirstAvailableShell(entity.combat, entity.spec);
     if (fallbackSlot >= 0) entity.input.shellSlot = fallbackSlot;
@@ -2216,6 +2227,10 @@ function advanceGuidedShell(game: SoloGameState, shell: DamageShell): boolean {
     guideShellToward(shell, shooter.input.aimPoint, SIM_DT);
   }
   stepShell(shell, SIM_DT);
+  const yard = game.ruleset.yardDefense;
+  if (yard && Math.max(Math.abs(shell.pos.x), Math.abs(shell.pos.z)) > yard.playableHalfExtentM + yard.projectileClearanceM) {
+    shell.dead = true;
+  }
   return !!game.matchModeController?.tryHitBall(shell);
 }
 
@@ -2230,6 +2245,7 @@ function traceNearestTank(
   nearest.intersections = null;
   for (const entity of game.tanks) {
     if (entity.modeActive === false || entity.id === shell.shooterId || isGunship(entity)) continue;
+    if (game.ruleset.yardDefense && entity.combat.destroyed) continue;
     const radius = entity.spec.armor.boundingRadiusM;
     // physics lane: a wreck whose turret came off its ring is traced with the turret where its body lies
     const detached = entity.combat.destroyed && !!game._wreckTurrets?.frameMatrix(entity.id, _wreckTurretWorld);
@@ -2325,6 +2341,12 @@ function resolveTankShellImpact(
   const entity = nearest.entity;
   const intersections = nearest.intersections;
   if (!entity || !intersections) return;
+  if (game.ruleset.yardDefense) {
+    const hostile = game.tankById.get(shell.shooterId)?.team !== entity.team;
+    const shielded = game.matchModeController?.yardShielded(entity.id, game.timeS);
+    emitHitOutcome(game, bus, resolveYardShellHit(shell, entity, intersections[0], hostile && !shielded), shell.spec);
+    return;
+  }
   // an armed APS charge meets a missile or HEAT round from the front arc before it strikes (sim/consumableRules.ts)
   if (soloApsIntercepts(entity, shell.spec, shell.vel, game.timeS)) {
     interceptSoloShell(bus, entity.id, shell, intersections[0]);
@@ -2453,9 +2475,7 @@ function resolveWorldShellImpact(
   } else {
     shell.dead = true;
   }
-  if (game.ruleset.yardDefense && hit.record?.kind === 'yard-hq' && shell.shooterId) {
-    game.matchModeController?.recordYardImpact(shell.shooterId, hit.point.x, hit.point.z);
-  }
+  if (game.ruleset.yardDefense && hit.record?.kind === 'yard-hq') game.matchModeController?.recordYardImpact();
   crushWorldPropFromShell(world, bus, shell, hit, game._fortified);
   // destruction: the struck structure takes the strike and the round's blast (docs/DESTRUCTION.md §4); a burst on the
   // ground (not on water) may dig a crater (§7, P3)
@@ -2641,6 +2661,31 @@ function stepBotControllers(game: SoloGameState): void {
     } else if (proving && entity._provingMark && entity.modeActive !== false && !entity.combat.destroyed) {
       driveProvingTarget(entity, proving);
     }
+  }
+}
+
+const yardBaseAim = new THREE.Vector3();
+const yardAimLine = new THREE.Vector3();
+const yardMuzzle = new THREE.Vector3();
+const yardBarrel = new THREE.Vector3();
+
+function aimYardBotsAtBase(game: SoloGameState, world: SoloWorld): void {
+  const range = game.ruleset.yardDefense!.baseAimRangeM;
+  yardBaseAim.set(YARD_HQ.x, world.heightField.getHeightAt(YARD_HQ.x, YARD_HQ.z) + .7, YARD_HQ.z);
+  for (const bot of game.tanks) {
+    if (!bot.yardEnemy || bot.modeActive === false || bot.combat.destroyed || bot.input.fire || !bot.visual) continue;
+    if (bot.state.pos.distanceToSquared(yardBaseAim) > range * range) continue;
+    bot.visual.gunMuzzleWorld(yardMuzzle);
+    yardAimLine.copy(yardBaseAim).sub(yardMuzzle);
+    const distance = yardAimLine.length();
+    yardAimLine.normalize();
+    const record = world.raycast(yardMuzzle, yardAimLine, distance)?.record;
+    if (record?.kind !== 'yard-hq' && record?.kind !== 'wallstone') continue;
+    bot.input.throttle = 0;
+    bot.input.brake = true;
+    bot.input.aimPoint.copy(yardBaseAim);
+    bot.visual.gunDirWorld(yardBarrel);
+    bot.input.fire = yardBarrel.dot(yardAimLine) > .9998;
   }
 }
 
@@ -2892,7 +2937,7 @@ function stepTankMovement(
     try { updateTank(entity, support, SIM_DT, collider.collide); }
     finally { if (parking) { entity.input.throttle = throttle; entity.input.steer = steer; entity.input.brake = brake; entity.input.aimLocked = aimLocked; } }
     if (entity._ramKeep !== undefined) entity.state.speed *= entity._ramKeep;
-    resolveTankImpacts(game, entity, bus, rig, collider);
+    if (!game.ruleset.yardDefense) resolveTankImpacts(game, entity, bus, rig, collider);
   }
 }
 
@@ -3379,6 +3424,7 @@ export function simStep(
   // Jev commander (2026-09-25): due requests go out and arrived answers become orders before the controllers step
   if (game.jev && game._jevView) game.jev.step(game._jevView);
   stepBotControllers(game);
+  if (game.ruleset.yardDefense) aimYardBotsAtBase(game, world);
   silenceGunsAfterVerdict(game);
   applyBotSupportActions(game, bus);
   tickSoloConsumables(game.tanks, bus, game.timeS, game.combatRng);
@@ -3395,13 +3441,13 @@ export function simStep(
     (upper, lower, closing, nx, nz) =>
       collider.queueRam(upper, lower, closing, nx, nz));
   resolveCrushContacts(collider, world, bus);
-  resolveRamContacts(game, bus, rig, collider);
+  if (!game.ruleset.yardDefense) resolveRamContacts(game, bus, rig, collider);
   stepRolloverRecovery(game, bus);
   // the hulls have moved: the turret bodies meet them where they stand now, before any shell this step is traced
   game._wreckTurrets?.step(game.tanks);
   stages?.stage(FRAME_STAGE.fire);
   stepReloadAndFire(game, bus, rig);
-  stepAuxiliarySystems(game, world, bus);
+  if (!game.ruleset.yardDefense) stepAuxiliarySystems(game, world, bus);
   game.killcam?.recordSimStep(game);
   stages?.stage(FRAME_STAGE.shells);
   stepShells(game, bus, world);
