@@ -1122,6 +1122,8 @@ export interface MatchRuleset {
     breachRadiusM: number;
     baseAimRangeM: number;
     directAmmoRackDetonation: boolean;
+    ammoCacheFraction: number;
+    headquartersFortifyS: number;
     enemies: readonly YardEnemyProfile[];
   };
   /** Enemy country id under MONO-NATION (null = AUTO, or the operation decides); RANDOM ignores it. */
@@ -1693,21 +1695,25 @@ export function rulesetBattlefield(mode: GameModeId): string | null {
   return BASE_RULESETS[mode]?.provingGround?.mapId ?? null;
 }
 
+export type YardEnemyRole = 'patrol' | 'runner' | 'gunner' | 'guard';
+export type YardSupply = 'ammo' | 'fortify';
+
 export interface YardEnemyProfile {
+  readonly role: YardEnemyRole;
   readonly speed: number;
   readonly reloadScale: number;
+  readonly supply?: YardSupply;
 }
 
-const yardScout = Object.freeze({ speed: .78, reloadScale: 1 });
-const yardRunner = Object.freeze({ speed: 1.45, reloadScale: 1 });
-const yardGunner = Object.freeze({ speed: .88, reloadScale: .8 });
-const yardGuard = Object.freeze({ speed: .70, reloadScale: 1.12 });
-// One original encounter for the yard. Pool seats rotate through this deck as tanks arrive.
-const yardEnemies = Object.freeze([
-  yardScout, yardScout, yardRunner, yardScout, yardGunner,
-  yardScout, yardRunner, yardScout, yardGuard, yardGunner,
-  yardScout, yardRunner, yardGunner, yardScout, yardGuard,
-  yardRunner, yardScout, yardGunner, yardGuard, yardRunner,
+const yardPatrol = Object.freeze({ role: 'patrol', speed: .78, reloadScale: 1 } as const);
+const yardRunner = Object.freeze({ role: 'runner', speed: 1.45, reloadScale: 1 } as const);
+const yardGunner = Object.freeze({ role: 'gunner', speed: .88, reloadScale: .8 } as const);
+const yardGuard = Object.freeze({ role: 'guard', speed: .70, reloadScale: 1.12 } as const);
+const yardEnemies: readonly YardEnemyProfile[] = Object.freeze([
+  yardPatrol, yardPatrol, yardRunner, { ...yardPatrol, supply: 'ammo' }, yardGunner,
+  yardPatrol, yardRunner, { ...yardPatrol, supply: 'fortify' }, yardGuard, yardGunner,
+  yardPatrol, yardRunner, { ...yardGunner, supply: 'ammo' }, yardPatrol, yardGuard,
+  yardRunner, { ...yardPatrol, supply: 'fortify' }, yardGunner, yardGuard, yardRunner,
 ]);
 
 export function brickYardRuleset(): MatchRuleset {
@@ -1726,7 +1732,8 @@ export function brickYardRuleset(): MatchRuleset {
     destruction: DESTRUCTION_OFF,
     yardDefense: Object.freeze({
       lives: 3, openingEnemies: 2, fieldRepairS: 12, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
-      baseAimRangeM: 42, directAmmoRackDetonation: true, enemies: yardEnemies,
+      baseAimRangeM: 42, directAmmoRackDetonation: true, ammoCacheFraction: .12, headquartersFortifyS: 18,
+      enemies: yardEnemies,
     }),
     horde: Object.freeze({
       ...horde, waveSize: yardEnemies.length, waveStep: 0, waveCurve: 0, maxAlive: 3,

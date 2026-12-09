@@ -42,9 +42,11 @@ assert.equal(mode.yardShielded(player.id, yard.spawnShieldS), false);
 let kills = 0;
 let time = 4;
 const spawned = new Set();
+const spawnedRoles = new Set();
 for (; kills < 20 && time < 160; time += 5) {
   for (const enemy of enemies.filter(e => e.modeActive && !e.combat.destroyed)) {
     spawned.add(enemy.modeSpeedMultiplier);
+    spawnedRoles.add(enemy.yardEnemyRole);
     enemy.combat.hp = 0;
     enemy.combat.destroyed = true;
     kills++;
@@ -55,8 +57,47 @@ for (; kills < 20 && time < 160; time += 5) {
   if (result) assert.equal(result.result, 'alpha');
 }
 assert.equal(kills, 20);
+assert.deepEqual([...spawnedRoles].sort(), ['guard', 'gunner', 'patrol', 'runner']);
 assert.deepEqual([...spawned].sort((a, b) => a - b), [.70, .78, .88, 1.45]);
 assert.equal(mode.step(1 / 60, time).result, 'alpha');
+
+const supplies = battle();
+const shownRoles = new Set();
+let ammoCollected = false;
+let armorCollected = false;
+for (let now = 5; now <= 95 && !armorCollected; now += 5) {
+  for (const enemy of supplies.enemies.filter(e => e.modeActive && !e.combat.destroyed)) {
+    shownRoles.add(enemy.yardEnemyRole);
+    enemy.combat.hp = 0;
+    enemy.combat.destroyed = true;
+  }
+  supplies.mode.step(1 / 60, now);
+  for (const pickup of supplies.mode.state.pickups.filter(p => p.active)) {
+    supplies.player.state.pos.set(pickup.x, 0, pickup.z);
+    if (pickup.kind === 'ammo') {
+      supplies.player.combat.ammo = [0, 15, 12];
+      supplies.player.combat.ammoCapacity = [24, 16, 12];
+      supplies.mode.step(1 / 60, now + .1);
+      assert.deepEqual(supplies.player.combat.ammo, [3, 16, 12]);
+      ammoCollected = true;
+    } else if (pickup.kind === 'fortify') {
+      supplies.mode.step(1 / 60, now + .2);
+      const deadline = supplies.mode.state.horde.yardFortifiedUntilS;
+      assert.equal(deadline, now + .2 + yard.headquartersFortifyS);
+      supplies.mode.recordYardImpact(deadline - .1);
+      assert.equal(supplies.mode.state.horde.yardBaseLost, undefined);
+      supplies.mode.recordYardImpact(deadline);
+      assert.equal(supplies.mode.state.horde.yardBaseLost, true);
+      armorCollected = true;
+    }
+    assert.equal(pickup.active, false);
+  }
+  supplies.player.state.pos.set(0, 0, -72);
+}
+assert.equal(ammoCollected, true);
+assert.equal(armorCollected, true);
+assert.equal(new Set(yard.enemies.map(e => e.role)).size, 4);
+assert.ok(shownRoles.size >= 2);
 
 const defense = battle();
 assert.equal(ruleset.respawnS, 8);

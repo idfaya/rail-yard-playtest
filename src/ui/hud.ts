@@ -1,3 +1,5 @@
+import { YARD_ENEMY_ROLES } from './yardEnemyRoles.ts';
+import type { YardEnemyRole, YardSupply } from '../sim/matchRuleset.ts';
 import { isRapidFireHit } from '../game/weaponHitKind.ts';
 import { hullPointsRemoved } from '../game/hullPointsRemoved.ts';
 import { botCallsign, PLAYER_CALLSIGN } from './botCallsigns.ts';
@@ -217,6 +219,8 @@ export interface HudTank {
   isPlayer?: boolean;
   modeActive?: boolean;
   displayName?: string;
+  yardEnemyRole?: YardEnemyRole;
+  yardSupply?: YardSupply;
   /** Jev commander (2026-09-25): 'jev' tags a bot under Jev's orders in the roster ear. */
   brain?: string;
   state?: TankState | null;
@@ -257,7 +261,7 @@ export interface HudMatchModeState extends ObjectiveStateView {
   target?: number;
   playerAmmo?: number;
   playerAmmoCapacity?: number;
-  horde?: { wave?: number; yardLives?: number; yardRespawnAtS?: number; alive?: number; nextWaveInS?: number; total?: number; queued?: number; remaining?: number;
+  horde?: { wave?: number; yardLives?: number; yardRespawnAtS?: number; yardFortifiedUntilS?: number; alive?: number; nextWaveInS?: number; total?: number; queued?: number; remaining?: number;
     special?: 'runner' | 'swarm' | null } | null;
   line?: { index?: number; total?: number; holdS?: number } | null;
 }
@@ -3709,6 +3713,10 @@ export function initHud(bus: EventBus): HudRuntime {
   // ---------- team panels + score plate ----------
   const nickById = new Map<string, string>(); // entity id -> stable bot nickname (per battle)
   function nickFor(t: HudTank): string {
+    if (t.yardEnemyRole) {
+      const label = YARD_ENEMY_ROLES[t.yardEnemyRole].label;
+      return t.yardSupply ? `${label} · Supply` : label;
+    }
     if (t.displayName) return t.displayName;
     if (t.isPlayer) return PLAYER_NICK;
     let nick = nickById.get(t.id);
@@ -3938,7 +3946,10 @@ export function initHud(bus: EventBus): HudRuntime {
   // (the objective names the win condition, never the side's own score: "CONTROL 2 / 750" repeated the score plate's 2,
   // UI-LOCKDOWN B3; the Horde's waves and the special modes' own figures are the plate's no figure)
   function modeStatusCopy(modeState: HudMatchModeState): string {
-    if (modeState.horde?.yardLives != null) return t('hud.modeStatus.brickYard');
+    if (modeState.horde?.yardLives != null) {
+      const seconds = Math.ceil((modeState.horde.yardFortifiedUntilS ?? 0) - lastTimeS);
+      return seconds > 0 ? t('hud.modeStatus.brickYardFortified', { seconds }) : t('hud.modeStatus.brickYard');
+    }
     const special = additionalModeStatusCopy(modeState);
     if (special !== null) return special;
     if (modeState.id === 'standard') return t('hud.modeStatus.eliminate', {target:String(modeState.target || 0)});
@@ -3984,7 +3995,7 @@ export function initHud(bus: EventBus): HudRuntime {
     modeStatusEl.dataset.mode = modeId;
     // (the glyph in the mode's own hue, components.css data-mode-tone: owner 2026-10-25)
     modeStatusEl.dataset.modeTone = modeId;
-    const modeName = modeState.horde?.yardLives != null ? t('hud.modeStatus.brickYard') : t(`playMenu.matchMode.${modeId}.label`);
+    const modeName = modeState.horde?.yardLives != null ? copy : t(`playMenu.matchMode.${modeId}.label`);
     modeStatusEl.dataset.tip = modeName;
     modeStatusName.textContent = modeName;
     setObjectiveValue(modeStatusValue, copy, modeId === 'frontline_assault' ? FRONTLINE_MARKS : []);
@@ -7807,7 +7818,7 @@ export function initHud(bus: EventBus): HudRuntime {
           drawBallGlyph(mmCtx, x, y, 5.2);
           break;
         case 'pickup':
-          drawPickupGlyph(mmCtx, x, y, 6, marker.status === 'heal' ? 'heal' : 'ammo');
+          drawPickupGlyph(mmCtx, x, y, 6, marker.status === 'fortify' ? 'fortify' : marker.status === 'heal' ? 'heal' : 'ammo');
           break;
         case 'lane':
           drawLaneGlyph(mmCtx, x, y, 6.5);
@@ -8548,8 +8559,12 @@ export function initHud(bus: EventBus): HudRuntime {
       icon: guided ? 'missileRack' : 'shell', tone: 'danger',
     });
   });
-  on('mode:pickup_collected', ({ by, kind, ammoAdded }) => {
+  on('mode:pickup_collected', ({ by, kind, ammoAdded, seconds }) => {
     if (playerId != null && by !== playerId) return;
+    if (kind === 'fortify') {
+      showAlert(t('hud.alert.yardBaseFortified', { seconds: Number(seconds) || 0 }), { icon: 'shield', tone: 'success' });
+      return;
+    }
     const amount = Math.max(0, Number(ammoAdded) || 0);
     showAlert(kind === 'heal'
       ? t('hud.alert.fieldRepairAcquired')
@@ -8633,8 +8648,10 @@ export function initHud(bus: EventBus): HudRuntime {
     });
   });
   on('mode:pickup_spawned', ({ kind }) => {
-    showAlert(t(kind === 'heal' ? 'hud.alert.repairCacheDropped' : 'hud.alert.ammoCacheDropped'), {
-      icon: kind === 'heal' ? 'repair' : 'shell', tone: 'info',
+    const key = kind === 'fortify' ? 'hud.alert.yardFortifyDropped'
+      : kind === 'heal' ? 'hud.alert.repairCacheDropped' : 'hud.alert.ammoCacheDropped';
+    showAlert(t(key), {
+      icon: kind === 'fortify' ? 'shield' : kind === 'heal' ? 'repair' : 'shell', tone: 'info',
     });
   });
   // Minimap size cycle (3 steps) — the canvas keeps its fixed 2x internal

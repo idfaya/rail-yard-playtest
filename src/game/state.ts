@@ -2473,7 +2473,7 @@ function resolveWorldShellImpact(
   } else {
     shell.dead = true;
   }
-  if (game.ruleset.yardDefense && hit.record?.kind === 'yard-hq') game.matchModeController?.recordYardImpact();
+  if (game.ruleset.yardDefense && hit.record?.kind === 'yard-hq') game.matchModeController?.recordYardImpact(game.timeS);
   crushWorldPropFromShell(world, bus, shell, hit, game._fortified);
   // destruction: the struck structure takes the strike and the round's blast (docs/DESTRUCTION.md §4); a burst on the
   // ground (not on water) may dig a crater (§7, P3)

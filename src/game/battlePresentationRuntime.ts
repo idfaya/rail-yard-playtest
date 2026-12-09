@@ -1,14 +1,19 @@
 import { applyJuggernautScale } from '../sim/juggernautScale.ts';
 import { lodDistanceScale } from '../engine/lodDistanceScale.ts';
 import { syncTankEnergyVisual, clearJuggernautVisual, TANK_ENERGY, type TankEnergyStyle } from './juggernautVisual.ts';
-import { modeLightsTanks } from '../sim/matchRuleset.ts';
+import { modeLightsTanks, type YardEnemyRole, type YardSupply } from '../sim/matchRuleset.ts';
+import { YARD_ENEMY_ROLES } from '../ui/yardEnemyRoles.ts';
 import type { MatchModePresentationState } from '../sim/matchModes.ts';
 import type { ArmorEnvelope } from '../vehicles/specHelpers.ts';
 import type { syncMissionAttachment as SyncMissionAttachment } from './missionAttachmentVisual.ts';
 import { syncGunshipVisual, hideGunshipVisual } from './gunshipVisual.ts';
 import type { AerialView } from '../sim/aerialCombat.ts';
 import {
+  BoxGeometry,
+  Group,
   MathUtils,
+  Mesh,
+  MeshBasicMaterial,
   Vector3,
   type Object3D,
   type PerspectiveCamera,
@@ -63,6 +68,8 @@ interface TankEntity {
   id: string;
   team: string;
   isPlayer?: boolean;
+  yardEnemyRole?: YardEnemyRole;
+  yardSupply?: YardSupply;
   state: TankState | null;
   combat: { hp?:number;maxHp?:number;destroyed?: boolean; modules?: Partial<Record<string, {state: 'ok' | 'yellow' | 'red'}>> } | null;
   visual: TankVisual | null;
@@ -83,6 +90,62 @@ interface TankEntity {
   _wasDetailVisible?: boolean;
   /** A network peer's wreck turret pose, interpolated from its host's rows (mp/presentation/battlePresentation.ts). */
   _wreckTurretPose?: Float64Array | null;
+}
+
+// One shared geometry and palette serve the four pooled enemy hulls.
+const yardIdentificationGeometry = new BoxGeometry(1, 1, 1);
+const yardIdentificationBacking = new MeshBasicMaterial({ color: 0x292e29 });
+const yardIdentificationMaterials = new Map<YardEnemyRole, MeshBasicMaterial>();
+const yardIdentification = new WeakMap<Object3D, {
+  mount: Group; stripes: Mesh<BoxGeometry, MeshBasicMaterial>[];
+  role: YardEnemyRole | null; carrier: boolean;
+}>();
+
+function identificationPanel(width: number, height: number, depth: number, material: MeshBasicMaterial) {
+  const panel = new Mesh(yardIdentificationGeometry, material);
+  panel.scale.set(width, height, depth);
+  return panel;
+}
+
+function syncYardIdentification(entity: TankEntity, root: Object3D): void {
+  const { yardEnemyRole: role } = entity;
+  if (!role) return;
+  let marker = yardIdentification.get(root);
+  if (!marker) {
+    const mount = new Group();
+    mount.name = 'yard-tank-identification';
+    const { heightM, hullLengthM } = entity.spec.dims;
+    mount.position.set(.8, heightM * .53, -hullLengthM * .33);
+    const plate = identificationPanel(.88, .34, .04, yardIdentificationBacking);
+    plate.position.y = .49;
+    const post = identificationPanel(.045, .69, .045, yardIdentificationBacking);
+    post.position.set(.36, .33, 0);
+    const stripes = Array.from({ length: 4 }, (_, index) => {
+      const stripe = identificationPanel(.14, .24, .052, yardIdentificationBacking);
+      stripe.position.set((index - 1.5) * .18, .49, 0);
+      return stripe;
+    });
+    mount.add(plate, post, ...stripes);
+    root.add(mount);
+    marker = { mount, stripes, role: null, carrier: false };
+    yardIdentification.set(root, marker);
+  }
+  marker.mount.visible = !entity.combat?.destroyed;
+  const carrier = !!entity.yardSupply;
+  if (marker.role === role && marker.carrier === carrier) return;
+  marker.role = role;
+  marker.carrier = carrier;
+  const style = YARD_ENEMY_ROLES[role];
+  let paint = yardIdentificationMaterials.get(role);
+  if (!paint) {
+    paint = new MeshBasicMaterial({ color: style.color });
+    yardIdentificationMaterials.set(role, paint);
+  }
+  marker.stripes.forEach((stripe, index) => {
+    stripe.material = paint;
+    stripe.visible = index < style.stripes;
+  });
+  marker.mount.scale.setScalar(carrier ? 1.24 : 1);
 }
 
 /** The solo step's turret bodies, as the presentation reads them (sim/wreckTurrets.ts). */
@@ -367,6 +430,7 @@ export function createBattlePresentationRuntime({
     // updated this frame. Battle cleanup must not dispose that live effect.
     if (game.phase !== 'garage' || visual !== pedestalVisual) {
       syncModeVisual(entity, dtFrame, game.phase === 'battle');
+      if (game.ruleset.yardDefense) syncYardIdentification(entity, visual.root);
     }
     return viewDistanceM;
   };

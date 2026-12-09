@@ -363,8 +363,8 @@ export function drawBallGlyph(ctx: Ctx, x: number, y: number, r: number): void {
 }
 
 /** Supply cache disc: chalk disc, keyline, and a heal cross or three shells. */
-export function drawPickupGlyph(ctx: Ctx, x: number, y: number, r: number, kind: 'heal' | 'ammo'): void {
-  const color = kind === 'heal' ? OBJECTIVE_PALETTE.heal : OBJECTIVE_PALETTE.ammo;
+export function drawPickupGlyph(ctx: Ctx, x: number, y: number, r: number, kind: 'heal' | 'ammo' | 'fortify'): void {
+  const color = kind === 'fortify' ? '#7ec4e5' : kind === 'heal' ? OBJECTIVE_PALETTE.heal : OBJECTIVE_PALETTE.ammo;
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -383,6 +383,15 @@ export function drawPickupGlyph(ctx: Ctx, x: number, y: number, r: number, kind:
     const thick = r * 0.28;
     ctx.fillRect(x - thick / 2, y - arm, thick, arm * 2);
     ctx.fillRect(x - arm, y - thick / 2, arm * 2, thick);
+  } else if (kind === 'fortify') {
+    ctx.beginPath();
+    ctx.moveTo(x - r * .52, y - r * .46);
+    ctx.lineTo(x + r * .52, y - r * .46);
+    ctx.lineTo(x + r * .42, y + r * .19);
+    ctx.lineTo(x, y + r * .58);
+    ctx.lineTo(x - r * .42, y + r * .19);
+    ctx.closePath();
+    ctx.fill();
   } else {
     const w = r * 0.24;
     const h = r * 0.98;

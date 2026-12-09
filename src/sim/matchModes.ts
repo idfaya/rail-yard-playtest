@@ -20,7 +20,7 @@ import { MATCH_MODE_ARENA_HALF_EXTENT_M as WORLD_MARGIN_M } from './matchObjecti
 import {
   BRICK_YARD_BASE, FLAG_CARRIER_SPEED_SCALE, HUNT_RULES, RULESET_SCORE_TARGETS, matchRulesetFor, type MatchRuleset,
   assaultWaveHealthScale, cacheHealChance, hordeMaxAlive, hordeWaveHealthScale, hordeWaveSpecial, hordeWaveSpeedScale,
-  hordeTrickleS, hordeWaveTotal, MARS_DEFAULT_RULES, GUN_GAME_WEAPONS, rulesetSeatHullScale, type ArrivalRules, type RulesetPhysics,
+  hordeTrickleS, hordeWaveTotal, MARS_DEFAULT_RULES, GUN_GAME_WEAPONS, rulesetSeatHullScale, type ArrivalRules, type RulesetPhysics, type YardEnemyRole, type YardSupply,
 } from './matchRuleset.ts';
 
 /** The aerial unit's presentation view: what the mode state, the HUD, the cameras and the renderer read of a drone or
@@ -102,6 +102,8 @@ export interface MatchModeEntity {
   aerial?: AerialView;
   modeActive?: boolean;
   modeSpeedMultiplier?: number;
+  yardEnemyRole?: YardEnemyRole;
+  yardSupply?: YardSupply;
   /** The destination both builders' mode route push last sent this bot; a revive clears it (the next push lands). */
   _modeTargetX?: number;
   _modeTargetZ?: number;
@@ -211,7 +213,7 @@ interface SpawnMarkerState {
 
 interface PickupState {
   id: string;
-  kind: 'heal' | 'ammo';
+  kind: 'heal' | YardSupply;
   x: number;
   y: number;
   z: number;
@@ -236,6 +238,7 @@ export interface MatchModePresentationState {
     wave: number;
     yardLives?: number;
     yardRespawnAtS?: number;
+    yardFortifiedUntilS?: number;
     yardBaseLost?: boolean;
     alive: number;
     /** The wave's total (every hostile it brings, the queued ones included). */
@@ -397,7 +400,7 @@ export interface MatchModeController<
   readonly usesElimination: boolean;
   /** Confirmed enemy destruction; ignored for goals/captures and duplicate receipts. */
   recordDestruction(victimId: string, killerId: string | null): void;
-  recordYardImpact(): void;
+  recordYardImpact(timeS?: number): void;
   yardShielded(entityId: string, timeS: number): boolean;
   step(dt: number, timeS: number): MatchModeResult | null;
   requestSupply(entityId:string,kind:'ammo'|'heal',timeS:number):boolean;
@@ -1032,6 +1035,8 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
           const multipliers = entity.combat.equipMults ??= {};
           multipliers.reload = (multipliers.reload ?? 1) * profile.reloadScale;
         }
+        entity.yardEnemyRole = profile.role;
+        entity.yardSupply = profile.supply;
         stampPhysics(entity, baseSpeed * profile.speed);
         yardArrivals++;
         yardPortal = (index + 1) % ports.length;
@@ -1459,6 +1464,26 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     }
   };
 
+  const dropYardSupply = (entity: Entity): void => {
+    const kind = entity.yardSupply;
+    if (!kind) return;
+    entity.yardSupply = undefined;
+    const { x, z } = entity.state.pos;
+    const occupied = pickups.filter(pickup => pickup.active).map(pickup => ({
+      x: pickup.x, z: pickup.z, radius: PICKUP_RADIUS_M,
+    }));
+    const point = placement?.pickup({ x, z }, occupied)
+      ?? placement?.pickup(YARD_DEPLOYMENT.alpha[0], occupied)
+      ?? (!placement ? { x, z } : null);
+    if (!point) return;
+    const pickup: PickupState = {
+      id: `yard-supply-${++pickupSequence}`, kind, x: point.x, z: point.z,
+      y: terrainHeight(point.x, point.z) + 2, active: true, spawnedWave: wave,
+    };
+    pickups.push(pickup);
+    emit('mode_pickup_spawned', { ...pickup });
+  };
+
   const observeEntityDeath = (entity: Entity, timeS: number): void => {
     const isDead = !!entity.combat.destroyed;
     const wasDead = destroyed.get(entity.id) || false;
@@ -1477,7 +1502,10 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
       emit('mode_infected', { id: entity.id, team: 'bravo' });
     }
     if (yard) {
-      if (teamOf(entity) !== 'alpha') return;
+      if (teamOf(entity) !== 'alpha') {
+        dropYardSupply(entity);
+        return;
+      }
       yardLives--;
       if (state.horde) state.horde.yardLives = yardLives;
       if (yardLives <= 0) return;
@@ -1820,7 +1848,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
         squaredDistance(entity, pickup.x, pickup.z) > PICKUP_RADIUS_M ** 2) return false;
     if(pickup.airDrop&&!needsSupply(entity,pickup))return false;
     if (pickup.kind === 'ammo') {
-      const refill = replenishAmmunition(entity.combat);
+      const refill = replenishAmmunition(entity.combat, yard?.ammoCacheFraction);
       if (refill.totalAdded <= 0) return false;
       emit('mode_pickup_collected', {
         id: pickup.id,
@@ -1829,6 +1857,10 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
         ammoAdded: refill.totalAdded,
         addedBySlot: refill.added,
       });
+    } else if (pickup.kind === 'fortify' && yard && state.horde) {
+      if (placementTimeS < (state.horde.yardFortifiedUntilS ?? 0)) return false;
+      state.horde.yardFortifiedUntilS = placementTimeS + yard.headquartersFortifyS;
+      emit('mode_pickup_collected', { id: pickup.id, kind: pickup.kind, by: entity.id, seconds: yard.headquartersFortifyS });
     } else {
       const restored = Math.max(1, Math.round(entity.combat.maxHp * 0.35));
       entity.combat.hp = Math.min(entity.combat.maxHp, entity.combat.hp + restored);
@@ -1906,6 +1938,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
       !entity.combat.destroyed && !entity.bot);
     if (yard) {
       if (state.horde?.yardBaseLost || yardLives <= 0) return finish('bravo', 'horde_overrun');
+      collectHordePickups();
       if (yardZone) yardZone.contested = hordeEnemies.some(enemy => enemy.modeActive !== false && !enemy.combat.destroyed
         && squaredDistance(enemy, BRICK_YARD_BASE.x, BRICK_YARD_BASE.z) <= yard.breachRadiusM ** 2);
       trickleHorde(timeS, livingHordeEnemyCount());
@@ -2519,7 +2552,9 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     ruleset,
     state,
     usesElimination: id === 'standard' || id === 'realistic',
-    recordYardImpact() { if (yard && state.horde) state.horde.yardBaseLost = true; },
+    recordYardImpact(timeS = placementTimeS) {
+      if (yard && state.horde && timeS >= (state.horde.yardFortifiedUntilS ?? 0)) state.horde.yardBaseLost = true;
+    },
     yardShielded(entityId, timeS) {
       const entity = yard && entityById.get(entityId);
       return !!entity && teamOf(entity) === 'alpha' && timeS < yardShieldUntil;

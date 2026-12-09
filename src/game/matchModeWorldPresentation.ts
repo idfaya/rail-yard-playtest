@@ -955,7 +955,7 @@ export function createMatchModeWorldPresentation(
       if(marker.userData.ammo)marker.userData.ammo.position.z=pickup.airDrop?1.02:0;
       if (marker.userData.heal) marker.userData.heal.visible = pickup.kind === 'heal';
       if (marker.userData.ammo) marker.userData.ammo.visible = pickup.kind === 'ammo';
-      const kind = pickup.kind === 'heal' ? 'heal' : 'ammo';
+      const kind = pickup.kind;
       setIcon(marker.userData.icon, `pickup:${kind}`, (ctx, c) => drawPickupGlyph(ctx, c, c, 44, kind));
       fadeByViewer(marker);
     }
@@ -1006,6 +1006,26 @@ export function createMatchModeWorldPresentation(
     }
   };
 
+  let headquartersShield: THREE.Mesh | null = null;
+  const updateHeadquartersShield = (state: MatchModePresentationState, timeS: number): void => {
+    const protectedUntil = state.horde?.yardFortifiedUntilS ?? 0;
+    const headquarters = protectedUntil > timeS ? state.zones.find(zone => zone.id === 'defense-post') : null;
+    if (!headquarters) {
+      if (headquartersShield) headquartersShield.visible = false;
+      return;
+    }
+    if (!headquartersShield) {
+      headquartersShield = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.8, 2.8, 4.9, 16, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x7ec4e5, transparent: true, opacity: .21, wireframe: true, depthWrite: false }),
+      );
+      headquartersShield.name = 'yard-headquarters-shield';
+      root.add(headquartersShield);
+    }
+    headquartersShield.visible = true;
+    headquartersShield.position.set(headquarters.x, headquarters.y + 2.35, headquarters.z);
+  };
+
   const update = (state: MatchModePresentationState | null, timeS: number): void => {
     if (!state || state.id === 'standard') {
       if (root.visible) root.traverse(object => { delete object.userData.surfacePlacement; });
@@ -1027,6 +1047,7 @@ export function createMatchModeWorldPresentation(
     // Caches coexist with objectives (Mars has both zones and drops).
     // Keep their lifecycle independent of the exclusive objective dispatch.
     if (state.pickups.length || state.id === 'endless_horde') updatePickups(state, timeS);
+    updateHeadquartersShield(state, timeS);
     if (state.range) {
       updateLanes(marks);
       rangeDressing ??= createProvingRangeDressing(root, options);

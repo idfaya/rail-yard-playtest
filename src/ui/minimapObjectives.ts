@@ -171,7 +171,7 @@ function pickupMarkers(state: ObjectiveStateView, out: ObjectiveMarker[]): void 
     if (pickup.active === false) continue;
     out.push({
       kind: 'pickup', x: pickup.x, z: pickup.z, side: 'neutral',
-      status: pickup.kind === 'heal' ? 'heal' : 'ammo', priority: 5,
+      status: pickup.kind === 'fortify' ? 'fortify' : pickup.kind === 'heal' ? 'heal' : 'ammo', priority: 5,
     });
   }
 }
