@@ -442,7 +442,7 @@ const solid = (base: string, weather: string): SharedCamoVisual => ({ scheme: 's
 const NATIONAL_CAMO_PRESETS: readonly SharedCamoPreset[] = Object.freeze([
   preset('national_usa', null, nationalTags('usa', 'woodland'),
     import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1'
-      ? { ...solid('#5c553c', '#75694b'), solidWeatheringIntensity: 1.13 }
+      ? { ...solid('#555344', '#766f59'), solidWeatheringIntensity: 1 }
       : solid('#4a5a3a', '#56664a')),
   preset('national_de', null, nationalTags('de', 'woodland'), solid('#3f4a37', '#4a5642')),
   preset('national_ru', null, nationalTags('ru', 'woodland'), solid('#44553a', '#4f6144')),

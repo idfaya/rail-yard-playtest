@@ -2694,6 +2694,18 @@ export function vehicleAmbientFloorHook(shader: MaterialShader): void {
 			${FIELD_DUST_SETTLED.toFixed(3)} * smoothstep( 0.45, 0.95, fdUp ) );
 		float fdBreak = 0.62 * cotFdNoise( vCotFdPos * 4.6 ) + 0.38 * cotFdNoise( vCotFdPos * 18.0 + 7.0 );
 		float fd = saturate( fdWeight * ( 0.35 + 1.1 * fdBreak ) - 0.12 ) * uCotFieldDust.w * uVehGround.w;
+		#ifdef COT_YARD_ARMOR
+		// The same object-space dust breakup supplies chipped paint and rubbed metal.
+		float pit = smoothstep( 0.62, 0.79, fdBreak );
+		float rub = smoothstep( 0.72, 0.88, fdBreak ) * ( 0.55 + 0.45 * max( fdUp, 0.0 ) );
+		float coatLuma = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( coatLuma ), 0.23 );
+		diffuseColor.rgb *= mix( 0.82, 1.19, smoothstep( 0.2, 0.75, fdBreak ) ) * ( 1.0 - 0.34 * pit );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.145, 0.133, 0.112 ), rub * 0.68 );
+		roughnessFactor = mix( roughnessFactor, 0.40, rub * 0.75 );
+		metalnessFactor = mix( metalnessFactor, 0.40, rub );
+		fd *= 0.60;
+		#endif
 		diffuseColor.rgb = mix( diffuseColor.rgb, uCotFieldDust.rgb, fd * ${FIELD_DUST_COVER.toFixed(3)} );
 		roughnessFactor = mix( roughnessFactor, ${FIELD_DUST_ROUGH.toFixed(3)}, fd );
 		metalnessFactor *= 1.0 - fd;
@@ -2789,6 +2801,9 @@ export function vehicleAmbientFloorHook(shader: MaterialShader): void {
     // untouched.
     + `		float vehIrrad = dot( reflectedLight.directDiffuse, vec3( 0.2126, 0.7152, 0.0722 ) ) / vehLuma;
 		vehFill *= mix( 1.0, 0.12, smoothstep( 0.10, 0.55, vehIrrad ) );
+		#ifdef COT_YARD_ARMOR
+		vehFill *= 0.72;
+		#endif
 		vehFill *= uVehicleReadabilityScale;
 		reflectedLight.indirectDiffuse = max( reflectedLight.indirectDiffuse, material.diffuseColor * vehFill );
 `
@@ -2854,6 +2869,9 @@ export function vehicleAmbientFloorHook(shader: MaterialShader): void {
     // luma so gear never lifts to chalk while dark-olive PAINT (the
     // calibrated gameplay_feel case, ~0.05-0.09) keeps most of its lift.
     + `		vehFloorL *= mix( 0.30, 1.0, smoothstep( 0.025, 0.09, vehLuma ) );
+		#ifdef COT_YARD_ARMOR
+		vehFloorL *= 0.79;
+		#endif
 		vehFloorL *= uVehicleReadabilityScale;
 `
     // <<< gameplay_feel r5
@@ -3087,7 +3105,7 @@ export function chainVehicleMaterialHook<T extends THREE.Material>(
  * with it. COT_NO_FIELD_DUST (2026-10-24, transitions-249; the owner: rubber stays rubber): the tyres', tracks', mats'
  * and glass's opt-out of the field dust, which the Garage hero's dormant energy skins (clones) dropped, dusting them.
  */
-const VEHICLE_SHADER_SWITCHES = ['COT_WHEEL_PAINT_READABILITY', 'COT_GEAR_CAVITY', 'COT_VEHICLE_FLOORLESS', 'COT_NO_FIELD_DUST'] as const;
+const VEHICLE_SHADER_SWITCHES = ['COT_WHEEL_PAINT_READABILITY', 'COT_GEAR_CAVITY', 'COT_VEHICLE_FLOORLESS', 'COT_NO_FIELD_DUST', 'COT_YARD_ARMOR'] as const;
 
 /**
  * A clone of a cascade-registered material outside vehicleMaterialSetup: a dev build and the node receipts say so; the
@@ -3291,6 +3309,7 @@ export function createTankMaterials(
     };
   });
   const aniso = engineCtx?.anisotropy || 8;
+  const yardArmor = import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1' && spec.id === 'm48a5_patton';
 
   const disposables: Array<THREE.Material | THREE.Texture> = [];
   const track = <T extends THREE.Material | THREE.Texture>(resource: T): T => {
@@ -3339,14 +3358,15 @@ export function createTankMaterials(
   // gameplay_feel r4/r5 view-fill + shadow floors in vehicleAmbientFloorHook
   // now guarantee it (they postdate the lighting_post r3 env raise).
   const hull = track(setup(new THREE.MeshPhysicalMaterial({
-    map: camoTex, roughnessMap: roughTex, roughness: 0.88, metalness: 0.05,
-    normalMap: normalTex, normalScale: new THREE.Vector2(1.3, 1.3),
+    map: camoTex, roughnessMap: roughTex, roughness: yardArmor ? 0.71 : 0.88, metalness: yardArmor ? 0.14 : 0.05,
+    normalMap: normalTex, normalScale: new THREE.Vector2().setScalar(yardArmor ? 1.65 : 1.3),
     // lighting_post r4: sheen without white-deck — NO clearcoatRoughnessMap
     // (map dips spike the lobe and blow flat rear fenders to mirror-white).
-    clearcoat: 0.05, clearcoatRoughness: 0.65,
-    specularIntensity: 0.55,               // r4: grazing F90 film off up-tilted plates
-    vertexColors: true, envMapIntensity: 0.5,
+    clearcoat: yardArmor ? 0.025 : 0.05, clearcoatRoughness: 0.65,
+    specularIntensity: yardArmor ? 0.90 : 0.55,
+    vertexColors: true, envMapIntensity: yardArmor ? 0.44 : 0.5,
   })));
+  if (yardArmor) hull.defines = { ...hull.defines, COT_YARD_ARMOR: 1 };
 
   // CAMO PATTERN SECTION: wheel dishes and fittings are scheme-painted — the
   // colors derive from the ACTIVE pattern (not the factory palette) and the
@@ -3478,8 +3498,8 @@ export function createTankMaterials(
   // smoother (0.84 x the map; was 0.95 / 0.08), so links, ribs and sprocket teeth take a dull steel sheen where the
   // sun rakes them; the sky response stays cut (0.1) for the r10 / tank_models r1 blue-tint reasons above.
   const trackLink = track(setup(new THREE.MeshStandardMaterial({
-    color: 0x353634, roughness: 0.84, metalness: 0.22, roughnessMap: roughTex,
-    envMapIntensity: 0.1,
+    color: yardArmor ? 0x514e46 : 0x353634, roughness: yardArmor ? 0.76 : 0.84,
+    metalness: yardArmor ? 0.31 : 0.22, roughnessMap: roughTex, envMapIntensity: yardArmor ? 0.24 : 0.1,
   })));
   // Spare track links carried as stowage/armor: dark oily track steel — the
   // light-grey trackLink shade read as unpainted plastic sprue racked on the
@@ -3524,10 +3544,11 @@ export function createTankMaterials(
   // scheme-painted) — the 0.72 base fired the hull's specular film along the
   // top of the tube under the garage key.
   const barrel = track(setup(new THREE.MeshStandardMaterial({
-    map: camoTex, roughness: 0.8, metalness: 0.08, roughnessMap: roughTex,
+    map: camoTex, roughness: yardArmor ? 0.76 : 0.8, metalness: 0.08, roughnessMap: roughTex,
     normalMap: normalTex, normalScale: new THREE.Vector2(0.5, 0.5),
     vertexColors: true, envMapIntensity: 0.45,
   })));
+  if (yardArmor) barrel.defines = { ...barrel.defines, COT_YARD_ARMOR: 1 };
   // tank_models r7 (critic: "solid cream rectangular prism" stowage on the
   // Challenger 2 bustle/deck + K2 turret side): 0x59543f is warm-biased —
   // under the ~4.5x warm key + ACES it tonemapped to flat CREAM while the
@@ -3677,7 +3698,9 @@ vec4 burntTri( sampler2D m, vec3 p, vec3 n, float sc ) {
   const trackTexR = track(trackTexL.clone());
   // r10: metalness 0.3 + full env fired the blue-sky mirror off the band's
   // grazing faces (anodized-purple wrap critique) — dusty steel instead.
-  const trackMatOpts = { roughness: 0.92, metalness: 0.1, envMapIntensity: 0.1 };
+  const trackMatOpts = yardArmor
+    ? { color: 0xc8c5be, roughness: 0.78, metalness: 0.23, envMapIntensity: 0.20 }
+    : { roughness: 0.92, metalness: 0.1, envMapIntensity: 0.1 };
   const trackL = track(setup(new THREE.MeshStandardMaterial({
     map: trackTexL, bumpMap: trackTexL, bumpScale: 0.5, ...trackMatOpts })));
   const trackR = track(setup(new THREE.MeshStandardMaterial({
