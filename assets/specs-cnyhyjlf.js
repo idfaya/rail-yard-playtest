@@ -1,0 +1,1 @@
+export{t as ALL_TANK_IDS,n as BOT_TANK_IDS,r as DEVELOPMENT_TANK_IDS,i as MODEL_SOURCE,a as PRODUCTION_TANK_IDS,P as RETIRED_EXTERNAL_PLACEHOLDER_IDS,o as RUNTIME_TANK_IDS,s as SAVED_TANK_IDS,c as TANK_CATALOGS,l as TANK_IDS,u as TANK_SPECS,d as VISIBLE_TANK_IDS,f as attachTrackShapes,p as finalizeFirstPartyRoster,m as fitArmorToDims,h as getSpec}from"./specs-kuzivgiz.js";

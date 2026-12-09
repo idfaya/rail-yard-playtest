@@ -1,1 +1,0 @@
-export{t as LORRAIN_STYLE}from"./lorrain-jfqodia0.js";
