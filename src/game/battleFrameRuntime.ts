@@ -312,7 +312,7 @@ export function createBattleFrameRuntime({
     // retired network battlefield never becomes a solo simulation in between.
     if (inBattle && network.isActive()) networkBattleOwned = true;
     const paused = settings.isOpen();
-    const killcamActive = killcam.isActive();
+    let killcamActive = killcam.isActive();
     const livePaused = paused && inBattle && !killcamActive && !game.result;
     const appliedDtSeconds = applyPauseEdge(livePaused, dtSeconds);
     pauseInfo.lastDtR = appliedDtSeconds;
@@ -329,6 +329,8 @@ export function createBattleFrameRuntime({
 
     if (inBattle && !paused && !killcamActive && !retiringNetworkBattle) {
       advanceLiveBattle(appliedDtSeconds, wallDtSeconds, networkActive);
+      // A death replay can take ownership during the result update this frame.
+      killcamActive = killcam.isActive();
     }
     const presentationAlpha = retiringNetworkBattle ? 1 : updatePresentation(
       appliedDtSeconds, networkActive, killcamActive, livePaused,

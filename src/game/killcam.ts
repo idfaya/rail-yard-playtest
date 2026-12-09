@@ -1831,6 +1831,8 @@ export function createKillCam(deps: KillcamDeps) {
         // dead at the verdict — never an earlier life's shell, and never an earlier life's last hit standing
         // in for a burn-out.
         pendingDeath = lastHitOnPlayer = null;
+        poseHistory.delete(player.id);
+        turretTracks.delete(player.id);
       });
       // Pointer/touch controls in the HUD use the same controller as A/D and
       // arrow keys, so the on-screen keycaps are real controls instead of

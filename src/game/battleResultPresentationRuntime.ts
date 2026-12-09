@@ -18,7 +18,7 @@ interface ResultGame {
   timeS: number;
   player?: ResultPlayer | null;
   /** The live match ruleset; a non-null respawn timer means a destroyed player comes back at spawn. */
-  ruleset?: { respawnS?: number | null } | null;
+  ruleset?: { respawnS?: number | null; yardDefense?: object | null } | null;
 }
 
 interface ResultKillcam {
@@ -226,9 +226,10 @@ export function createBattleResultPresentationRuntime({
   const armEnding = (result: BattleResult, freshKill: boolean, ownDeath: boolean): void => {
     const plan = director.plan(verdictFor(result), ending?.modeState() ?? null);
     let played = false;
-    if (plan.replay && (ownDeath || plan.replay.finalKill)) {
-      played = killcam.playForResult(result, game.timeS, () => presentResult(result), {
-        freshKill, finalKill: plan.replay.finalKill, ownDeath,
+    const yardDeath = !!game.ruleset?.yardDefense && ownDeath && !!game.player?.combat?.destroyed;
+    if (yardDeath || (plan.replay && (ownDeath || plan.replay.finalKill))) {
+      played = killcam.playForResult(yardDeath ? 'defeat' : result, game.timeS, () => presentResult(result), {
+        freshKill, finalKill: !yardDeath && !!plan.replay?.finalKill, ownDeath,
       });
     }
     if (played) {
@@ -240,12 +241,18 @@ export function createBattleResultPresentationRuntime({
     record(false, result, plan, ran);
   };
 
+  const restoreDeathCamera = (): void => {
+    veilHud(false);
+    rig.release();
+    rig.startDeathCam?.();
+  };
+
   const update = (): void => {
     const result = game.result ?? null;
-    // Reviving modes (owner 2026-09-16: "it should 3 2 1 and you're back at spawn") revive a destroyed player
-    // at spawn; both branches below read the same two facts.
     const revives = game.ruleset?.respawnS != null;
     const destroyed = !!game.player?.combat?.destroyed;
+    const yard = !!game.ruleset?.yardDefense;
+    if (yard && !destroyed) deathCamShown = false;
     if (result && !endShown) {
       endShown = true;
       exitPointerLock();
@@ -258,10 +265,8 @@ export function createBattleResultPresentationRuntime({
         armEnding(result, true, true);
       } else {
         const freshKill = !deathCamShown && destroyed;
-        // owner 2026-09-21 ("if u die before end it shows a kill cam of that end"): a reviving mode never ran a
-        // mid-battle death replay, so the verdict is the only chance for one — and it belongs to a player who
-        // is dead when the battle ends. A revived player alive at the end gets the ordinary result cinematic.
-        // Non-reviving modes keep their flow unchanged. The final-kill replay (any shooter) is never barred.
+        // A surviving player in a respawn mode gets the ordinary result cinematic.
+        // A previous life's replay must never stand in for the verdict.
         const deathReplayBarred = result === 'defeat' && revives && !destroyed;
         armEnding(result, freshKill, !deathCamShown && !deathReplayBarred);
       }
@@ -269,24 +274,21 @@ export function createBattleResultPresentationRuntime({
       endShown = false;
     }
 
-    // Reviving modes: a destroyed player keeps the live chase view and the pointer lock while the HUD counts
-    // down; no death cam, no kill-cam replay, no post-replay orbit. The mode revives the entity at spawn and
-    // the camera follows it.
-    if (!result && destroyed && !deathCamShown && !revives) {
+    if (!result && destroyed && !deathCamShown && yard) {
+      deathCamShown = true;
+      // Start on the lethal frame so the replay pauses the respawn timer.
+      if (killcam.playForResult('defeat', game.timeS, restoreDeathCamera, { freshKill: true })) veilHud(true);
+      else restoreDeathCamera();
+    } else if (!result && destroyed && !deathCamShown && !revives) {
       deathCamShown = true;
       // Keep capture through the death beat and spectator handoff. Esc remains
       // the player's explicit release; a final result still releases above.
       rig.startDeathCam?.();
-      const afterDeath = (): void => {
-        veilHud(false);
-        rig.release();
-        rig.startDeathCam?.();
-      };
       pending = {
         deadline: now() + deathBeatMs,
         fire: () => {
-          if (killcam.playForResult('defeat', game.timeS, afterDeath)) veilHud(true);
-          else afterDeath();
+          if (killcam.playForResult('defeat', game.timeS, restoreDeathCamera)) veilHud(true);
+          else restoreDeathCamera();
         },
       };
     }
