@@ -1,1 +1,0 @@
-export{t as worldBuildConfig}from"./worldBuildConfig-kdx08rhs.js";
