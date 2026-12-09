@@ -257,7 +257,7 @@ export interface HudMatchModeState extends ObjectiveStateView {
   target?: number;
   playerAmmo?: number;
   playerAmmoCapacity?: number;
-  horde?: { wave?: number; yardLives?: number; alive?: number; nextWaveInS?: number; total?: number; queued?: number; remaining?: number;
+  horde?: { wave?: number; yardLives?: number; yardRespawnAtS?: number; alive?: number; nextWaveInS?: number; total?: number; queued?: number; remaining?: number;
     special?: 'runner' | 'swarm' | null } | null;
   line?: { index?: number; total?: number; holdS?: number } | null;
 }
@@ -2856,7 +2856,16 @@ export function initHud(bus: EventBus): HudRuntime {
       reviveCountdown.start();
     },
     /** Frame-driven fallback: a death the bus never announced (debug kills) still counts down. */
-    observe(dead: boolean): void {
+    observe(dead: boolean, yardSeconds?: number): void {
+      if (liveRuleset?.yardDefense) {
+        const waiting = dead && yardSeconds !== undefined && yardSeconds > 0;
+        if (waiting) {
+          rvKick.textContent = t('hud.revive.kicker');
+          rvNum.textContent = String(Math.ceil(yardSeconds));
+        }
+        reviveEl.classList.toggle('on', waiting);
+        return;
+      }
       if (dead && reviveTimer === null) reviveCountdown.start();
       else if (!dead && reviveTimer !== null) reviveCountdown.hide();
     },
@@ -9011,8 +9020,9 @@ export function initHud(bus: EventBus): HudRuntime {
   function updateAimPresentation(frame: HudFrame, state: HudFrameUpdateState): void {
     const aim = (!state.advancing && forced) ? forced : (frame.aim || {});
     assembleAimView(state.camera, aim);
-    const lives = frame.matchModeState?.horde?.yardLives;
-    reviveCountdown.observe(frame.player?.combat?.destroyed === true && lives !== 0);
+    const horde = frame.matchModeState?.horde;
+    const yardSeconds = horde?.yardRespawnAtS === undefined ? undefined : horde.yardRespawnAtS - frame.timeS;
+    reviveCountdown.observe(frame.player?.combat?.destroyed === true && horde?.yardLives !== 0, yardSeconds);
     aimView.selfRightLabel = frame.player?.combat?.destroyed !== true &&
       canSelfRightTank(frame.player?.state)
       ? (frame.selfRightKeyLabel || 'F')

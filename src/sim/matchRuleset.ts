@@ -1719,7 +1719,7 @@ export function brickYardRuleset(): MatchRuleset {
     allies: 0,
     enemies: 4,
     timeLimitS: null,
-    respawnS: 1.2,
+    respawnS: 8,
     equipmentSlots: 0,
     consumables: false,
     moduleOnlyDamage: true,

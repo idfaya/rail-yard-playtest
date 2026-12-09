@@ -59,8 +59,9 @@ assert.deepEqual([...spawned].sort((a, b) => a - b), [.70, .78, .88, 1.45]);
 assert.equal(mode.step(1 / 60, time).result, 'alpha');
 
 const defense = battle();
+assert.equal(ruleset.respawnS, 8);
 for (let lost = 1; lost <= 3; lost++) {
-  const now = lost * 6;
+  const now = lost * 12;
   defense.player.combat.destroyed = true;
   defense.player.combat.hp = 0;
   const result = defense.mode.step(1 / 60, now);
@@ -69,9 +70,14 @@ for (let lost = 1; lost <= 3; lost++) {
     assert.equal(result.result, 'bravo');
   } else {
     assert.equal(result, null);
-    defense.mode.step(1 / 60, now + ruleset.respawnS + .01);
+    const respawnAtS = now + 8;
+    assert.equal(defense.mode.state.horde.yardRespawnAtS, respawnAtS);
+    defense.mode.step(1 / 60, respawnAtS - 1 / 60);
+    assert.equal(defense.player.combat.destroyed, true);
+    defense.mode.step(1 / 60, respawnAtS);
     assert.equal(defense.player.combat.destroyed, false);
-    assert.equal(defense.mode.yardShielded(defense.player.id, now + ruleset.respawnS + .01), true);
+    assert.equal(defense.mode.state.horde.yardRespawnAtS, undefined);
+    assert.equal(defense.mode.yardShielded(defense.player.id, respawnAtS), true);
   }
 }
 

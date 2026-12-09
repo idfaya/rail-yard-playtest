@@ -7,7 +7,7 @@ const game = {
   gameMode: 'endless_horde',
   timeS: 0,
   player: { combat: { destroyed: false } },
-  ruleset: { respawnS: 1.2, yardDefense: {} },
+  ruleset: { respawnS: 8, yardDefense: {} },
 };
 const calls = [];
 let finishReplay;
@@ -15,7 +15,7 @@ const flow = createBattleResultPresentationRuntime({
   game,
   killcam: {
     playForResult(result, timeS, done, options) {
-      calls.push(['replay', result, timeS, options.freshKill]);
+      calls.push(['replay', result, timeS, options.freshKill, options.liveBattle ?? false]);
       finishReplay = done;
       return true;
     },
@@ -33,7 +33,7 @@ for (const timeS of [3, 8]) {
   game.player.combat.destroyed = true;
   flow.update();
   flow.update();
-  assert.deepEqual(calls.splice(0), [['replay', 'defeat', timeS, true], ['veil', true]]);
+  assert.deepEqual(calls.splice(0), [['replay', 'defeat', timeS, true, true], ['veil', true]]);
   finishReplay();
   flow.update();
   assert.deepEqual(calls.splice(0), [['veil', false]]);
@@ -47,7 +47,7 @@ game.result = 'defeat';
 game.resultReason = 'horde_overrun';
 flow.update();
 flow.update();
-assert.deepEqual(calls.splice(0), [['replay', 'defeat', 15, true], ['veil', true]]);
+assert.deepEqual(calls.splice(0), [['replay', 'defeat', 15, true, false], ['veil', true]]);
 finishReplay();
 assert.deepEqual(calls.splice(0), [['veil', false], ['report', 'defeat']]);
 

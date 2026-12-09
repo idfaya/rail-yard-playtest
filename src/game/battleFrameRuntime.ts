@@ -46,7 +46,7 @@ interface BattleFrameCountdownPort {
 
 interface BattleFramePresentationPort {
   captureSoloPose(): void;
-  update(dtSeconds: number, alpha: number): void;
+  update(dtSeconds: number, alpha: number, preservePlayerPose?: boolean): void;
   updateResult(): void;
 }
 
@@ -265,7 +265,7 @@ export function createBattleFrameRuntime({
       advanceLocalSimulation(appliedDtSeconds);
     }
     frameStages?.stage(FRAME_STAGE.pose);
-    presentation.updateResult();
+    if (!killcam.isActive()) presentation.updateResult();
   };
 
   // hot-path: every battle frame
@@ -277,7 +277,10 @@ export function createBattleFrameRuntime({
   ): number => {
     const alpha = networkActive ? 1 : simulationAccumulator / simulationDt;
     frameStages?.stage(FRAME_STAGE.presentation);
-    if (!killcamActive && !livePaused) presentation.update(appliedDtSeconds, alpha);
+    const liveYardReplay = killcamActive && !!game.ruleset.yardDefense && !game.result;
+    if (!livePaused && (!killcamActive || liveYardReplay)) {
+      presentation.update(appliedDtSeconds, alpha, liveYardReplay);
+    }
     return alpha;
   };
 
@@ -327,7 +330,8 @@ export function createBattleFrameRuntime({
     if (inBattle && networkActive) networkBattleOwned = true;
     const retiringNetworkBattle = networkBattleOwned && !networkActive;
 
-    if (inBattle && !paused && !killcamActive && !retiringNetworkBattle) {
+    const liveYardReplay = killcamActive && !!game.ruleset.yardDefense && !game.result;
+    if (inBattle && !paused && (!killcamActive || liveYardReplay) && !retiringNetworkBattle) {
       advanceLiveBattle(appliedDtSeconds, wallDtSeconds, networkActive);
       // A death replay can take ownership during the result update this frame.
       killcamActive = killcam.isActive();

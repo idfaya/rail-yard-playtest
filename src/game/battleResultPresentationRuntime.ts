@@ -27,7 +27,7 @@ interface ResultKillcam {
     result: BattleResult,
     timeS: number,
     onDone: () => void,
-    options?: { freshKill?: boolean; finalKill?: boolean; ownDeath?: boolean },
+    options?: { freshKill?: boolean; finalKill?: boolean; ownDeath?: boolean; liveBattle?: boolean },
   ): boolean;
 }
 
@@ -147,6 +147,7 @@ export function createBattleResultPresentationRuntime({
   const director = ending?.director ?? createBattleEndingDirector();
   let endShown = false;
   let deathCamShown = false;
+  let yardReplayVeiled = false;
   let pending: PendingReplay | null = null;
   let beat: RunningBeat | null = null;
 
@@ -242,6 +243,7 @@ export function createBattleResultPresentationRuntime({
   };
 
   const restoreDeathCamera = (): void => {
+    yardReplayVeiled = false;
     veilHud(false);
     rig.release();
     rig.startDeathCam?.();
@@ -252,7 +254,14 @@ export function createBattleResultPresentationRuntime({
     const revives = game.ruleset?.respawnS != null;
     const destroyed = !!game.player?.combat?.destroyed;
     const yard = !!game.ruleset?.yardDefense;
-    if (yard && !destroyed) deathCamShown = false;
+    if (yard && !destroyed && deathCamShown) {
+      deathCamShown = false;
+      if (yardReplayVeiled) {
+        yardReplayVeiled = false;
+        veilHud(false);
+        rig.release();
+      }
+    }
     if (result && !endShown) {
       endShown = true;
       exitPointerLock();
@@ -276,9 +285,10 @@ export function createBattleResultPresentationRuntime({
 
     if (!result && destroyed && !deathCamShown && yard) {
       deathCamShown = true;
-      // Start on the lethal frame so the replay pauses the respawn timer.
-      if (killcam.playForResult('defeat', game.timeS, restoreDeathCamera, { freshKill: true })) veilHud(true);
-      else restoreDeathCamera();
+      if (killcam.playForResult('defeat', game.timeS, restoreDeathCamera, { freshKill: true, liveBattle: true })) {
+        yardReplayVeiled = true;
+        veilHud(true);
+      } else restoreDeathCamera();
     } else if (!result && destroyed && !deathCamShown && !revives) {
       deathCamShown = true;
       // Keep capture through the death beat and spectator handoff. Esc remains
@@ -313,6 +323,7 @@ export function createBattleResultPresentationRuntime({
       director.reset();
       endShown = false;
       deathCamShown = false;
+      yardReplayVeiled = false;
       pending = null;
     },
     clearPending() {

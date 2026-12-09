@@ -235,6 +235,7 @@ export interface MatchModePresentationState {
   horde: {
     wave: number;
     yardLives?: number;
+    yardRespawnAtS?: number;
     yardBaseLost?: boolean;
     alive: number;
     /** The wave's total (every hostile it brings, the queued ones included). */
@@ -792,7 +793,9 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
         ?? placement.respawn(spawn, entity.id, occupiedBy(entity));
     if (!safeSpawn) {
       if (id === 'endless_horde' || id === 'frontline_assault') deactivate(entity);
-      respawnAt.set(entity.id, { atS: placementTimeS + 1, healthScale });
+      const retryAtS = placementTimeS + 1;
+      respawnAt.set(entity.id, { atS: retryAtS, healthScale });
+      if (yard && teamOf(entity) === 'alpha' && state.horde) state.horde.yardRespawnAtS = retryAtS;
       return; // keep pending, but never retry a bounded search at 60 Hz
     }
     // a revived bot takes the next route push whatever its last destination was (gameplay-modes-228; one place for
@@ -800,7 +803,10 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     entity._modeTargetX = undefined;
     entity._modeTargetZ = undefined;
     revive(entity, safeSpawn, healthScale);
-    if (yard && teamOf(entity) === 'alpha') yardShieldUntil = placementTimeS + yard.spawnShieldS;
+    if (yard && teamOf(entity) === 'alpha') {
+      yardShieldUntil = placementTimeS + yard.spawnShieldS;
+      if (state.horde) delete state.horde.yardRespawnAtS;
+    }
     restedAt.delete(entity.id);
     if (entity.bot && teamOf(entity) === 'bravo') {
       let anchor = huntAnchor.get(entity.id);
@@ -1476,7 +1482,11 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
       if (state.horde) state.horde.yardLives = yardLives;
       if (yardLives <= 0) return;
     }
-    if (ruleset.respawnS != null) respawnAt.set(entity.id, { atS: timeS + ruleset.respawnS, healthScale: 1 });
+    if (ruleset.respawnS != null) {
+      const atS = timeS + ruleset.respawnS;
+      respawnAt.set(entity.id, { atS, healthScale: 1 });
+      if (yard && state.horde) state.horde.yardRespawnAtS = atS;
+    }
   };
 
   const handleDeathsAndRespawns = (timeS: number): void => {

@@ -578,10 +578,11 @@ interface PlaybackBundle {
   snapPoseState: ReturnType<typeof replayStateFromPose>;
   attackerPoseState: ReturnType<typeof replayStateFromPose> | null;
   attackerRestore: { wasDestroyed: boolean; wasVisible: boolean } | null;
+  liveBattle: boolean;
   replayMuzzle: THREE.Vector3 | null;
   barrelDot: number | null;
   wreck: {
-    t: number; next: 'approach' | 'xray' | 'collision'; vis: KillcamVisual; ent: KillcamEntity;
+    t: number; next: 'approach' | 'flight' | 'xray' | 'collision'; vis: KillcamVisual; ent: KillcamEntity;
     fromPos: THREE.Vector3; fromLook: THREE.Vector3; fromFov: number;
     az?: number;
   } | null;
@@ -1972,7 +1973,7 @@ export function createKillCam(deps: KillcamDeps) {
       result: ReplayResult,
       timeS: number,
       onDone: () => void,
-      opts?: { freshKill?: boolean; finalKill?: boolean; ownDeath?: boolean },
+      opts?: { freshKill?: boolean; finalKill?: boolean; ownDeath?: boolean; liveBattle?: boolean },
     ): boolean {
       const player = getPlayer();
       const selection = selectResultReplay<ReplaySnapshot>({
@@ -2003,7 +2004,7 @@ export function createKillCam(deps: KillcamDeps) {
         if (result === 'defeat') setTimeout(() => spectate.maybeStart(), 80);
         return false;
       }
-      begin(snap, kind, onDone, xrayOnly, !!(opts && opts.freshKill));
+      begin(snap, kind, onDone, xrayOnly, !!opts?.freshKill, !!opts?.liveBattle);
       return true;
     },
 
@@ -2248,7 +2249,7 @@ export function createKillCam(deps: KillcamDeps) {
       pb.cum[index] = total;
     }
     pb.total = total;
-    pb.dur = THREE.MathUtils.clamp(1.2 + total * 0.005, FLIGHT_MIN_S, FLIGHT_MAX_S);
+    pb.dur = THREE.MathUtils.clamp(1.2 + total * 0.005, FLIGHT_MIN_S, pb.liveBattle ? 2.2 : FLIGHT_MAX_S);
     pb.flightTimeline = createReplayFlightTimeline(total, pb.dur, {
       slowRate: SLOWMO_RATE,
       slowStartM: SLOWMO_START_M,
@@ -2342,9 +2343,10 @@ export function createKillCam(deps: KillcamDeps) {
     snap: ReplaySnapshot,
     kind: PlaybackKind,
     onDone: (() => void) | null,
+    liveBattle: boolean,
   ): PlaybackBundle {
     const bundle: PlaybackBundle = {
-      snap, kind, onDone,
+      snap, kind, onDone, liveBattle,
       replayKind: snap.replayKind || 'projectile',
       phase: 'flight', t: 0, xt: 0,
       group: new THREE.Group(),
@@ -2434,9 +2436,9 @@ export function createKillCam(deps: KillcamDeps) {
     const perspective = replayPerspective(snap, kind);
     pb.isDeathView = perspective.playerIsVictim;
     pb.snapPoseState = replayStateFromPose(snap.prePose || snap.pose);
-    restageAttacker();
+    if (!pb.liveBattle) restageAttacker();
     pb.rewreck = targetWreckReceipt(snap);
-    pb.finalePending = !!(pb.replayKind === 'projectile'
+    pb.finalePending = !!(!pb.liveBattle && pb.replayKind === 'projectile'
       && pb.isDeathView && !xrayOnly && pb.rewreck && snap.ev.destroyed);
     return perspective.playerKill;
   }
@@ -2649,6 +2651,10 @@ export function createKillCam(deps: KillcamDeps) {
     const trajectory = pb.snap.trajPts;
     if (!xrayOnly && trajectory && trajectory.length >= 6
         && prepareProjectileFlight(trajectory)) {
+      if (pb.liveBattle) {
+        if (!wreckHold || !beginWreck('flight')) beginShotFlight();
+        return;
+      }
       if (wreckHold && beginWreck('approach')) return;
       if (beginApproach()) return;
       beginFiring();
@@ -2664,6 +2670,7 @@ export function createKillCam(deps: KillcamDeps) {
     onDone: (() => void) | null,
     xrayOnly: boolean,
     freshKill = false,
+    liveBattle = false,
   ): void {
     const d = ensureDom();
     sharedMats();
@@ -2672,7 +2679,7 @@ export function createKillCam(deps: KillcamDeps) {
     staged = false;
     lastBeginWallMs = performance.now();
     if (busRef) busRef.emit('killcam:begin', { kind });
-    pb = createPlaybackBundle(snap, kind, onDone);
+    pb = createPlaybackBundle(snap, kind, onDone, liveBattle);
     const playerKill = configureReplayActors(snap, kind, xrayOnly);
     const wreckHold = prepareReplayVictim(freshKill);
     populateReplayDom(d, playerKill);
@@ -2960,7 +2967,7 @@ export function createKillCam(deps: KillcamDeps) {
   // frozen during replays, so the killcam advances the victim's pop/burn
   // timelines itself (syncFromState rides the shared fx clock).
   // ---------------------------------------------------------------------------
-  function beginWreck(next: 'approach' | 'xray' | 'collision'): boolean {
+  function beginWreck(next: 'approach' | 'flight' | 'xray' | 'collision'): boolean {
     const ent = pb.snap.targetEnt;
     const vis = ent && ent.visual;
     if (!vis || !vis.isDestroyed || !vis.isDestroyed() || !ent.state) return false;
@@ -3021,7 +3028,7 @@ export function createKillCam(deps: KillcamDeps) {
       if (_a.y < minY) _a.y = minY;
     }
     poseCamera(_a, _b, w.fromFov + (50 - w.fromFov) * k);
-    if (w.t >= WRECK_HOLD_S) endWreck();
+    if (w.t >= (pb.liveBattle ? 0.9 : WRECK_HOLD_S)) endWreck();
   }
 
   /** Hand the wreck hold over to the replay proper (approach/flight/x-ray). */
@@ -3033,6 +3040,10 @@ export function createKillCam(deps: KillcamDeps) {
     if (next === 'approach') {
       if (beginApproach()) return;
       beginFiring();
+      return;
+    }
+    if (next === 'flight') {
+      beginShotFlight();
       return;
     }
     if (next === 'collision') {
@@ -3786,7 +3797,7 @@ export function createKillCam(deps: KillcamDeps) {
     if (pb.shellLight) pb.shellLight.position.set(_p.x, _p.y + 0.5, _p.z);
     poseCamera(pb.xcam.pos, pb.xcam.look, 42);
     if (f >= 1) {
-      if (pb.finalePending) beginXray();
+      if (pb.finalePending || pb.liveBattle) beginXray();
       else beginImpact();
     }
   }
@@ -4242,7 +4253,7 @@ export function createKillCam(deps: KillcamDeps) {
     pb.wreck = null;
     restageIntact();
     hideFx();
-    pb.xrayHoldS = THREE.MathUtils.clamp(
+    pb.xrayHoldS = pb.liveBattle ? 2.8 : THREE.MathUtils.clamp(
       REPLAY_BUDGET_S - (pb.finalePending ? FINALE_RESERVE_S : 0)
         - (performance.now() - lastBeginWallMs) / 1000,
       pb.finalePending ? FINALE_XRAY_FLOOR_S : 4.0,
@@ -5999,7 +6010,7 @@ export function createKillCam(deps: KillcamDeps) {
   function restoreWreckPresentation(replay: PlaybackBundle): void {
     const rewreck = replay.rewreck;
     const visual = replay.snap.targetEnt?.visual;
-    if (!rewreck || !visual) return;
+    if (!rewreck || !visual || (replay.liveBattle && !replay.snap.targetEnt?.combat?.destroyed)) return;
     visual.setDestroyed({ pop: rewreck.pop, ageS: 12 });
     if (visual.setTrackState) {
       for (const module of rewreck.brokenTracks) visual.setTrackState(module, true);

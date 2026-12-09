@@ -36,6 +36,8 @@ interface KillcamReplayInfo {
 
 interface KillcamPlayOptions {
   freshKill?: boolean;
+  /** Use a short replay while the solo battle continues. */
+  liveBattle?: boolean;
   /** Battle endings: ask for the battle-deciding kill whoever fired it (killcamSelection.ts). */
   finalKill?: boolean;
   /** False once the player's own death already replayed mid-battle. */

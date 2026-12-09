@@ -139,7 +139,7 @@ interface BattlePresentationRuntime {
   resetSoloPoses(): void;
   primeDeploymentTerrainTiles(): void;
   captureSoloPoses(): void;
-  update(dtFrame?: number, presentationAlpha?: number): void;
+  update(dtFrame?: number, presentationAlpha?: number, preservePlayerPose?: boolean): void;
 }
 
 interface BattlePresentationRuntimeOptions {
@@ -606,7 +606,7 @@ export function createBattlePresentationRuntime({
       }
     },
 
-    update(dtFrame, presentationAlpha = 1) {
+    update(dtFrame, presentationAlpha = 1, preservePlayerPose = false) {
       const fx = getFx();
       const world = getWorld();
       const spotState = spotting();
@@ -622,6 +622,7 @@ export function createBattlePresentationRuntime({
       }
 
       for (const entity of tanks()) {
+        if (preservePlayerPose && entity === currentPlayer) continue;
         updateTank(
           entity,
           dtFrame,
