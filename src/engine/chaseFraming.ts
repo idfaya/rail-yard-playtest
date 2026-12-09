@@ -265,9 +265,10 @@ export function solveChaseFraming(width: number, height: number, bands: ChaseBan
   // (bands measured for another window size are stale: the base pose until the HUD measures this one)
   const live = bands && Math.abs(bands.width - w) < 1.5 && Math.abs(bands.height - h) < 1.5 ? bands : null;
   if (BRICK_YARD_CAMERA && aspect >= 1.6) {
-    // The low chase view gives the arcade sightline precedence over transient HUD chrome.
-    pivot = 0.05;
-    distance = 9.8;
+    // Keep the turret under the raised sight. Pull back slightly so the
+    // lower hull still fits when the pivot lifts above the turret roof.
+    pivot = 0.85;
+    distance = 10.35;
     shift = YARD_LANDSCAPE_SHIFT;
   } else if (live) {
     const clear = chaseSightClearPx(h), margin = chaseFloorMarginPx(h);
