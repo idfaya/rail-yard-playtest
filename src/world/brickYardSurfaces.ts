@@ -99,19 +99,29 @@ export function bakeMasonry(widthM: number, heightM: number): SurfaceMaps {
     const brickTone = 47 * (burn - 0.5) + 17 * (firedGrain - 0.5) + 10 * (pores - 0.5);
     const chalk = smooth(0.55, 0.83, wash) * 0.18 + flake * 0.13 + dust * 0.62;
     const mortarTone = 14 * (pores - 0.5) + 15 * (wash - 0.5);
-    const distanceFromTop = (1 - v) * heightM;
-    // Cast coping across the top of each independently destructible section.
-    const coping = 1 - smooth(0.16, 0.185, distanceFromTop + (wear - 0.5) * 0.023);
-    const concrete = 127 + 24 * (wear - 0.5) + 22 * (pores - 0.5);
     const cavity = 0.94 + 0.06 * smooth(0.003, 0.042, jointM);
-    out.r = mix(mix(136 + mortarTone, mix(144 + brickTone, 157, chalk), face) * cavity, concrete + 5, coping);
-    out.g = mix(mix(122 + mortarTone, mix(66 + brickTone * 0.74, 119, chalk), face) * cavity, concrete, coping);
-    out.b = mix(mix(108 + mortarTone, mix(46 + brickTone * 0.58, 96, chalk), face) * cavity, concrete - 8, coping);
-    const relief = mix(0.22 + pores * 0.04, 0.60 + firedGrain * 0.13 + pores * 0.06 - flake * 0.08, face);
-    out.height = mix(relief, 0.65 + pores * 0.10, coping);
+    out.r = mix(136 + mortarTone, mix(144 + brickTone, 157, chalk), face) * cavity;
+    out.g = mix(122 + mortarTone, mix(66 + brickTone * 0.74, 119, chalk), face) * cavity;
+    out.b = mix(108 + mortarTone, mix(46 + brickTone * 0.58, 96, chalk), face) * cavity;
+    out.height = mix(0.22 + pores * 0.04, 0.60 + firedGrain * 0.13 + pores * 0.06 - flake * 0.08, face);
     out.roughness = mix(0.97, 0.87 + pores * 0.09, face);
     out.metalness = 0;
   });
+}
+
+/** Small ambient-contact mask for the ground under the masonry. */
+export function bakeMasonryContact(): THREE.DataTexture {
+  const size = 64;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const edge = Math.min(x + 0.5, y + 0.5, size - x - 0.5, size - y - 0.5) / size;
+      const i = (y * size + x) * 4;
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
+      pixels[i + 3] = 255 * smooth(0, 0.095, edge);
+    }
+  }
+  return texture(pixels, size, size, 'yard-masonry-contact', THREE.NoColorSpace);
 }
 
 export function bakeConcrete(): SurfaceMaps {

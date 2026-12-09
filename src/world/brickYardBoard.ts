@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../game/stateCore.ts';
 import { YARD_BOARD_HALF_M, YARD_BRICK_SECTION_HEIGHT_M, YARD_CELL_M, YARD_ROWS, yardBrickColumns, yardTileCenter } from '../sim/brickYardLayout.ts';
-import { bakeAsphalt, bakeConcrete, bakeMasonry, bakeRolledSteel } from './brickYardSurfaces.ts';
+import { bakeAsphalt, bakeConcrete, bakeMasonry, bakeMasonryContact, bakeRolledSteel } from './brickYardSurfaces.ts';
 import { setObbShape, type CollisionRecord } from './collision.ts';
 
 type ShadowSetup = (material: THREE.Material) => void;
 interface Box { x: number; y: number; z: number; w: number; h: number; d: number; tint?: number }
 type Brick = Box & { record: CollisionRecord; support?: Brick; upper?: Brick };
-interface BrickInstance { mesh: THREE.InstancedMesh; index: number; box: Brick }
+interface BrickInstance { mesh: THREE.InstancedMesh; coping: THREE.InstancedMesh; index: number; box: Brick; foot?: number }
 const SECTION_M = YARD_BRICK_SECTION_HEIGHT_M;
 const LOW_WALL_M = 1.75;
+const COPING_HEIGHT_M = 0.20;
 
 export function createBrickYardBoard(groundAt: (x: number, z: number) => number, setupShadow?: ShadowSetup) {
   const root = new THREE.Group();
@@ -127,7 +128,7 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
   function refreshBrick(record: CollisionRecord): void {
     const entry = instanceByRecord.get(record);
     if (!entry) return;
-    const { mesh, index, box } = entry;
+    const { mesh, coping, index, box, foot } = entry;
     const dropped = box.support?.record.dead === true;
     const centerY = box.y - (dropped ? SECTION_M : 0);
     // The obstacle index is horizontal. Updating this record updates both the
@@ -139,10 +140,23 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
       matrix.makeScale(box.w * .42, height, box.d * .42)
         .setPosition(box.x, record.min[1] + height / 2, box.z);
     } else {
-      matrix.makeScale(box.w, box.h, box.d).setPosition(box.x, centerY, box.z);
+      matrix.makeScale(box.w - 0.06, box.h - COPING_HEIGHT_M, box.d - 0.06)
+        .setPosition(box.x, centerY - COPING_HEIGHT_M / 2, box.z);
     }
     mesh.setMatrixAt(index, matrix);
     mesh.instanceMatrix.needsUpdate = true;
+    if (record.dead) matrix.makeScale(0, 0, 0);
+    else matrix.makeScale(box.w + 0.075, COPING_HEIGHT_M, box.d + 0.075);
+    matrix.setPosition(box.x, record.max[1] - COPING_HEIGHT_M / 2, box.z);
+    coping.setMatrixAt(index, matrix);
+    coping.instanceMatrix.needsUpdate = true;
+    if (foot !== undefined) {
+      const standing = !record.dead || (box.upper && !box.upper.record.dead);
+      matrix.makeScale(standing ? box.w + 0.68 : box.w * 0.50, 1, standing ? box.d + 0.68 : box.d * 0.50)
+        .setPosition(box.x, box.y - box.h / 2 - 0.026, box.z);
+      feet.setMatrixAt(foot, matrix);
+      feet.instanceMatrix.needsUpdate = true;
+    }
   }
 
   const block = new THREE.BoxGeometry(1, 1, 1);
@@ -167,12 +181,43 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
   pool('tile-water', water, material({ color: 0x173b4b, roughness: .24, metalness: .28 }), block, false);
   pool('tile-ice', ice, material({ color: 0x617f88, roughness: .28, metalness: .16 }), block, false);
   pool('tile-brush', hedges, material({ color: 0x405537, roughness: 1 }), brush, false);
-  const cap = addSurface(bakeConcrete(), .025);
-  for (const [name, pieces, h] of [['tile-brick', stone, SECTION_M], ['tile-base-brick', lowStone, LOW_WALL_M]] as const) {
-    const brick = addSurface(bakeMasonry(q, h), .050);
-    const mesh = pool(name, pieces, [brick, brick, cap, brick, brick, brick], h === SECTION_M ? mainBrickBlock : block);
-    pieces.forEach((box, index) => instanceByRecord.set(box.record, { mesh, index, box }));
+  const cap = addSurface(bakeConcrete(), .020);
+  cap.flatShading = true;
+  const capGeometry = new THREE.BoxGeometry(1, 1, 1, 1, 3, 1);
+  const capVertices = capGeometry.getAttribute('position');
+  for (let i = 0; i < capVertices.count; i++) {
+    if (Math.abs(capVertices.getY(i)) < 0.49) continue;
+    capVertices.setX(i, capVertices.getX(i) * 0.985);
+    capVertices.setZ(i, capVertices.getZ(i) * 0.985);
   }
+  capGeometry.computeVertexNormals();
+  geo.push(capGeometry);
+
+  const standingBases = [...stone.filter(box => !box.support), ...lowStone];
+  const footIndices = new Map(standingBases.map((box, index) => [box, index]));
+  const contact = bakeMasonryContact();
+  const footGeometry = new THREE.PlaneGeometry(1, 1);
+  footGeometry.rotateX(-Math.PI / 2);
+  const footMaterial = new THREE.MeshBasicMaterial({
+    map: contact, color: 0x2a231d, opacity: 0.44, transparent: true, depthWrite: false,
+  });
+  const feet = pool('tile-brick-contact', standingBases, footMaterial, footGeometry, false);
+  feet.receiveShadow = false;
+  textures.push(contact);
+  mats.push(footMaterial);
+  geo.push(footGeometry);
+
+  for (const [name, pieces, h] of [['tile-brick', stone, SECTION_M], ['tile-base-brick', lowStone, LOW_WALL_M]] as const) {
+    const brick = addSurface(bakeMasonry(q, h - COPING_HEIGHT_M), .050);
+    const mesh = pool(name, pieces, brick, h === SECTION_M ? mainBrickBlock : block);
+    const coping = pool(`${name}-coping`, pieces, cap, capGeometry);
+    pieces.forEach((box, index) => {
+      instanceByRecord.set(box.record, { mesh, coping, index, box, foot: footIndices.get(box) });
+      refreshBrick(box.record);
+    });
+    coping.computeBoundingSphere();
+  }
+  feet.computeBoundingSphere();
   pool('tile-steel', steel, addSurface(bakeRolledSteel(), .028, true), block);
   pool('tile-steel-bolts', steelBolts, material({ color: 0xa9aeb5, metalness: .68, roughness: .35 }), block);
   pool('tile-headquarters', hq, material({ color: 0x353b3f, metalness: .64, roughness: .39 }), block);
@@ -219,6 +264,7 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
       record.crushed = true;
       refreshBrick(record);
       if (entry.box.upper) refreshBrick(entry.box.upper.record);
+      if (entry.box.support?.record.dead) refreshBrick(entry.box.support.record);
       return true;
     },
     reset(): void {

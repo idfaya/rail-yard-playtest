@@ -13,14 +13,14 @@ export const brickYardConfig = {
   clouds: { ...railyard.clouds, coverage: 0.24 },
   sky: {
     ...railyard.sky,
-    sunElevationDeg: 37, sunAzimuthDeg: 225,
-    sunIntensity: 2.48, sunColorHex: 0xfff3e0, postExposure: 0.88,
+    sunElevationDeg: 42, sunAzimuthDeg: 236,
+    sunIntensity: 2.25, sunColorHex: 0xfff5e8, postExposure: 0.86,
     skyIntensity: 1.08, skyChroma: 0.30, rayleigh: 0.82, turbidity: 6.2, envIntensity: 0.21,
     fogDensity: 0, fogTintHex: 0xb8bdc5,
     cloudOpacity: 0.58, cloudOpacity2: 0.20, cloudTintHex: 0xececef,
     // Lift the alley shadows with neutral fill so brick and asphalt stay legible.
-    shadeHex: 0xc6beb0, hemiIntensity: 0.66, fillIntensity: 0.51,
-    lighting: { ...railyard.sky.lighting, groundAlbedoHex: 0x827a70 },
+    shadeHex: 0xc5beb4, hemiIntensity: 0.70, fillIntensity: 0.42,
+    lighting: { ...railyard.sky.lighting, groundAlbedoHex: 0x827972, skyLight: 0.88 },
     atmosphere: {
       ...railyard.sky.atmosphere,
       horizonTintHex: 0xc9cbce, horizonTintAmount: 0.60,
