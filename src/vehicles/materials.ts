@@ -2697,11 +2697,11 @@ export function vehicleAmbientFloorHook(shader: MaterialShader): void {
 		#ifdef COT_YARD_ARMOR
 		// The same object-space dust breakup supplies chipped paint and rubbed metal.
 		float pit = smoothstep( 0.62, 0.79, fdBreak );
-		float rub = smoothstep( 0.72, 0.88, fdBreak ) * ( 0.55 + 0.45 * max( fdUp, 0.0 ) );
+		float rub = smoothstep( 0.75, 0.91, fdBreak ) * ( 0.55 + 0.45 * max( fdUp, 0.0 ) );
 		float coatLuma = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( coatLuma ), 0.23 );
-		diffuseColor.rgb *= mix( 0.82, 1.19, smoothstep( 0.2, 0.75, fdBreak ) ) * ( 1.0 - 0.34 * pit );
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.145, 0.133, 0.112 ), rub * 0.68 );
+		diffuseColor.rgb *= mix( 0.82, 1.19, smoothstep( 0.2, 0.75, fdBreak ) ) * ( 1.0 - 0.18 * pit );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.145, 0.133, 0.112 ), rub * 0.53 );
 		roughnessFactor = mix( roughnessFactor, 0.40, rub * 0.75 );
 		metalnessFactor = mix( metalnessFactor, 0.40, rub );
 		fd *= 0.60;
@@ -2785,7 +2785,12 @@ export function vehicleAmbientFloorHook(shader: MaterialShader): void {
     // light greys) a flat albedo-scaled floor pushes the whole hull toward
     // clip and flattens form ("unlit near-white clay"). Cap the fill so the
     // resulting indirect floor never exceeds ~0.30 linear luminance.
-    + `		float vehLuma = max( dot( material.diffuseColor, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.001 );
+    + `		#if defined( COT_YARD_ARMOR ) && defined( USE_CSM ) && defined( CSM_CASCADES )
+    float yardKey = smoothstep( 0.15, 0.80, dot( vehWN, uCotBounceSun ) );
+    float yardEdge = 1.0 - smoothstep( 0.12, 0.49, vehFacing );
+    reflectedLight.indirectSpecular += vec3( 0.026, 0.023, 0.018 ) * yardKey * yardEdge;
+#endif
+		float vehLuma = max( dot( material.diffuseColor, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.001 );
 		vehFill = min( vehFill, 0.30 / vehLuma );
 `
     // tank_models r5 (frosted/clay GLB major): the fill is a SHADE
@@ -3359,11 +3364,11 @@ export function createTankMaterials(
   // now guarantee it (they postdate the lighting_post r3 env raise).
   const hull = track(setup(new THREE.MeshPhysicalMaterial({
     map: camoTex, roughnessMap: roughTex, roughness: yardArmor ? 0.71 : 0.88, metalness: yardArmor ? 0.14 : 0.05,
-    normalMap: normalTex, normalScale: new THREE.Vector2().setScalar(yardArmor ? 1.65 : 1.3),
+    normalMap: normalTex, normalScale: new THREE.Vector2().setScalar(yardArmor ? 1.42 : 1.3),
     // lighting_post r4: sheen without white-deck — NO clearcoatRoughnessMap
     // (map dips spike the lobe and blow flat rear fenders to mirror-white).
     clearcoat: yardArmor ? 0.025 : 0.05, clearcoatRoughness: 0.65,
-    specularIntensity: yardArmor ? 0.90 : 0.55,
+    specularIntensity: yardArmor ? 0.78 : 0.55,
     vertexColors: true, envMapIntensity: yardArmor ? 0.44 : 0.5,
   })));
   if (yardArmor) hull.defines = { ...hull.defines, COT_YARD_ARMOR: 1 };

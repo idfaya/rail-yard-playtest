@@ -13,6 +13,7 @@ export function installYardRadioCaptions(bus: EventBus): void {
   const caption = document.createElement('div');
   caption.setAttribute('role', 'status');
   caption.hidden = true;
+  caption.className = 'cot-yard-radio-caption';
   caption.style.cssText = 'position:fixed;z-index:31;left:50%;bottom:24%;transform:translateX(-50%);'
     + 'max-width:60vw;padding:.3rem .6rem;background:#111820df;color:#fff;font:600 13px/1.3 system-ui;'
     + 'border-radius:3px;text-align:center;pointer-events:none';

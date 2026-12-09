@@ -17,6 +17,10 @@ function hitBetween(a, b, height = 2.05) {
   return nearestColliderHitAlongRay(query, from, delta.clone().normalize(), delta.length(),
     new Vector3(), { distance: Infinity, record: null }, []).record;
 }
+// The opening chase points through the near intersection with a shoulder offset.
+const opening = { x: YARD_DEPLOYMENT.alpha[0].x - 2, z: YARD_DEPLOYMENT.alpha[0].z };
+assert.equal(hitBetween(opening, { x: opening.x, z: -7 }), null);
+assert.equal(hitBetween(opening, { x: opening.x, z: 1 })?.kind, 'wallstone', 'far cover still stops the opening sightline');
 const wall = hitBetween(YARD_DEPLOYMENT.alpha[0], YARD_DEPLOYMENT.bravo[1]);
 assert.equal(wall?.kind, 'wallstone', 'a standing brick block occludes the first view toward the enemy');
 assert.equal(wall.max[1], 4.5, 'the lower wall section is 4.5 metres high');

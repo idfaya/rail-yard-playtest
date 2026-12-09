@@ -6,7 +6,7 @@ export const YARD_ROWS = [
   'B...F...FB.BB',
   'W.BSSBB.BB.IB',
   'WFWWBB..X..IB',
-  'B.BBBB.BSBS.B',
+  'B.BB.B.BSBS.B',
   '..F.......F.B',
   'BB...B....BBS',
   'BBBB.......BB',
@@ -39,13 +39,14 @@ export function yardTileCenter(col: number, row: number): Point {
   return { x: (mid - col) * YARD_CELL_M, z: (mid - row) * YARD_CELL_M };
 }
 
+const yardCellIndex = (coordinate: number): number => Math.floor((YARD_BOARD_HALF_M - coordinate) / YARD_CELL_M);
+
 export function yardCellAt(x: number, z: number): readonly [number, number] {
-  return [Math.floor((YARD_BOARD_HALF_M - x) / YARD_CELL_M), Math.floor((YARD_BOARD_HALF_M - z) / YARD_CELL_M)];
+  return [yardCellIndex(x), yardCellIndex(z)];
 }
 
 export function yardTileAt(x: number, z: number): string | undefined {
-  const [col, row] = yardCellAt(x, z);
-  return YARD_ROWS[row]?.[col];
+  return YARD_ROWS[yardCellIndex(z)]?.[yardCellIndex(x)];
 }
 
 export function yardTilePassable(tile: string | undefined): boolean {

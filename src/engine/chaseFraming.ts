@@ -73,7 +73,7 @@ export function isChaseShoulder(value: unknown): value is ChaseShoulder {
 }
 
 /** The reference pose's look: the rig's battle-start pitch (endCinematic), the pose the framing is solved in. */
-export const CHASE_PITCH_RAD = (BRICK_YARD_CAMERA ? -5 : -10) * Math.PI / 180;
+export const CHASE_PITCH_RAD = (BRICK_YARD_CAMERA ? -3.2 : -10) * Math.PI / 180;
 /** The chase's base default step and pivot (the pose before 264): the framing never comes closer, and keeps this pivot
  *  wherever the room allows. */
 const CHASE_BASE_DISTANCE_M = 13;

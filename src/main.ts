@@ -121,6 +121,8 @@ import { getGarageSkyPreset } from './game/garageSkyPresets.ts';
 import { withGarageWeather } from './game/garageWeather.ts';
 import { createWorldActivationRuntime } from './world/worldActivationRuntime.ts';
 import { createWorldFramePresentationRuntime } from './world/worldFramePresentationRuntime.ts';
+import { createYardTankContact } from './world/yardTankContact.ts';
+import { yardTileAt } from './sim/brickYardLayout.ts';
 import { createDugHeightFieldProxy, createLiveHeightFieldProxy } from './world/liveHeightFieldProxy.ts';
 import type { WaterDisturbance } from './world/shallowWater.ts';
 import { waterContactMaskAt } from './world/waterContactMask.ts';
@@ -3632,9 +3634,34 @@ const baseWorldFramePresentation = createWorldFramePresentationRuntime({
 const wakeSources: WaterDisturbance[] = [];
 // Round 73 (2026-09-25): every hull's footprint this frame, in water or not — the tall grass lies down under it
 const groundSources: GroundDisturbance[] = [];
+const yardTankContact = BRICK_YARD_TRIAL ? createYardTankContact(scene) : null;
 const worldFramePresentation = {
   update(dtSeconds: number, inBattle: boolean, killcamActive: boolean): void {
     baseWorldFramePresentation.update(dtSeconds, inBattle, killcamActive);
+    if (yardTankContact) {
+      const world = currentWorld();
+      const player = game.player;
+      const state = player?.state;
+      yardTankContact.visible = false;
+      if (inBattle && world?.terrainVariant === 'brick-yard' && state?.grounded !== false
+        && state?.pos && player?.spec && player.visual?.root.visible) {
+        const { x, z } = state.pos;
+        const tile = yardTileAt(x, z);
+        if (tile !== 'W' && tile !== 'I') {
+          const rect = tankContactRect(player.spec);
+          const yaw = state.yaw ?? 0;
+          const sin = Math.sin(yaw), cos = Math.cos(yaw);
+          yardTankContact.position.set(
+            x + rect.centerX * cos + rect.centerZ * sin,
+            world.heightField.getHeightAt(x, z) - 0.021,
+            z + rect.centerZ * cos - rect.centerX * sin,
+          );
+          yardTankContact.rotation.y = yaw;
+          yardTankContact.scale.set(player.spec.dims.widthM * 1.13, 1, rect.halfLength * 2 + 0.42);
+          yardTankContact.visible = true;
+        }
+      }
+    }
     if (inBattle && !worldRuntime.dormant) {
       // contact round 4 (2026-10-10): the wakes and the front run with live play; the sward's press runs paused too
       const live = !pauseInfo.paused;

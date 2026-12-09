@@ -1,0 +1,117 @@
+@layer reset,tokens,base,components,surfaces,utilities,overrides;
+@layer surfaces {
+.cot-touch .yard-utilities { display: none; }
+@media (orientation: landscape) {
+  body.cot-yard-preview.cot-touch-layout {
+    --yard-right: max(18px, calc(env(safe-area-inset-right) + 8px));
+    --yard-bottom: max(12px, calc(env(safe-area-inset-bottom) + 6px));
+    --yard-top: max(8px, env(safe-area-inset-top));
+  }
+  body.cot-yard-preview.cot-touch-layout[data-cot-battle-layout][data-cot-width][data-cot-height] :is(.cot-touch .fire.alt, .cot-drive) {
+    display: none !important;
+  }
+  body.cot-yard-preview.cot-touch-layout :is(.cot-top, .cot-mode-status.show) {
+    box-sizing: border-box;
+    width: clamp(172px, 29vw, 264px);
+    background: #141b1edf;
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-top {
+    top: var(--yard-top) !important;
+    height: 32px;
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: 8px 8px 0 0;
+    clip-path: none;
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-top :is(.fg, .fe) { font-size: 16px; }
+  body.cot-yard-preview.cot-touch-layout .cot-top .tm { font-size: 13px; }
+  body.cot-yard-preview.cot-touch-layout .cot-mode-status.show {
+    top: calc(var(--yard-top) + 32px) !important;
+    height: 23px;
+    min-height: 23px;
+    padding: 2px 8px;
+    border-radius: 0 0 8px 8px;
+    clip-path: none;
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-touch .mobile-chrome {
+    top: var(--yard-top) !important;
+    right: var(--yard-right) !important;
+    left: auto !important;
+    width: max-content;
+    padding: 0;
+    clip-path: none;
+    border-radius: 8px;
+  }
+  body.cot-yard-preview.cot-touch-layout:not([data-yard-utilities]) .mobile-chrome :is(.sound, .graphics) {
+    display: none;
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-touch .mobile-chrome .ql { display: none; }
+  body.cot-yard-preview.cot-touch-layout .cot-touch .yard-utilities {
+    display: grid;
+    position: absolute;
+    right: var(--yard-right);
+    bottom: var(--yard-bottom);
+    width: 48px;
+    height: 44px;
+    padding: 0;
+    place-items: center;
+    border-radius: 8px;
+    border: 1px solid var(--line-control);
+    background: var(--hud-plate);
+    pointer-events: auto;
+    font-size: 24px;
+    line-height: 1;
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-touch .fire:not(.alt) {
+    right: var(--yard-right);
+    bottom: calc(var(--yard-bottom) + 62px);
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-touch :is(.autoaim, .scope) {
+    bottom: calc(var(--yard-bottom) + 68px);
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-touch :is(.autoaim, .scope) .lb { display: none; }
+  body.cot-yard-preview.cot-touch-layout .cot-touch .joy {
+    background: rgba(17, 22, 24, .36);
+    box-shadow: none;
+  }
+  body.cot-yard-preview.cot-touch-layout[data-cot-battle-layout][data-cot-width][data-cot-height] .cot-shells {
+    right: calc(var(--yard-right) + 63px) !important;
+    bottom: var(--yard-bottom) !important;
+    top: auto !important;
+    left: auto !important;
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-dp .hptrack:not([data-tone="warn"]):not([data-tone="danger"]) i.on {
+    background: #92bc5b;
+  }
+  body.cot-yard-preview.cot-touch-layout .cot-dp {
+    bottom: var(--yard-bottom) !important;
+  }
+  body.cot-yard-preview.cot-touch-layout :is(.cot-vehicle-controls, .cot-cons) { display: none !important; }
+  body.cot-yard-preview.cot-touch-layout[data-yard-utilities] .cot-vehicle-controls,
+  body.cot-yard-preview.cot-touch-layout[data-yard-utilities] .cot-cons {
+    display: flex !important;
+    position: fixed;
+    left: auto;
+    right: var(--yard-right);
+    max-width: none;
+    bottom: auto;
+    padding: 3px;
+    background: var(--hud-plate);
+    border-radius: 8px;
+    gap: 4px;
+  }
+  body.cot-yard-preview.cot-touch-layout[data-yard-utilities] .cot-vehicle-controls { top: 60px; }
+  body.cot-yard-preview.cot-touch-layout[data-yard-utilities] .cot-cons { top: 112px; flex-direction: row; }
+  body.cot-yard-preview.cot-touch-layout[data-yard-utilities] .cot-cons .cot-con { width: 44px; height: 44px; }
+  body.cot-yard-preview.cot-touch-layout .cot-yard-radio-caption {
+    max-width: min(24vw, 220px) !important;
+    bottom: auto !important;
+    top: calc(var(--yard-top) + 112px);
+    left: max(12px, env(safe-area-inset-left)) !important;
+    transform: none !important;
+    text-align: left !important;
+    background: #182022a8 !important;
+    font-size: 11px !important;
+  }
+}
+}

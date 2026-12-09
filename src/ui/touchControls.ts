@@ -429,6 +429,11 @@ export function createTouchControls({
   onOpenSettings = () => {}, onToggleSound = () => false,
 }: TouchControlsOptions): TouchControlsRuntime {
   ensureStyle('cot-touch-style', CSS, 'surfaces');
+  const yard = import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1';
+  if (yard) {
+    document.body.classList.add('cot-yard-preview');
+    void import('./yardTouchHud.css');
+  }
   const root = document.createElement('div');
   root.className = 'cot-touch';
   // the battle's held and dragged controls: a 500 ms hold never turns into the kit's hover tip (components/hoverTip.ts)
@@ -460,9 +465,20 @@ export function createTouchControls({
     // flips an overturned hull, which touch players had no way to do before
     `<button class="round jump" type="button" aria-label="${t('touch.jumpAria')}" hidden>${ROCKET}<span class="lb">${t('touch.jump')}</span></button>` +
     `<div class="fire-cancel" aria-hidden="true"><b>&times;</b></div>`;
+  if (yard) {
+    root.insertAdjacentHTML('beforeend',
+      `<button class="yard-utilities" type="button" aria-expanded="false" aria-label="${t('systems.more')}">…</button>`);
+  }
   document.body.appendChild(aimLayer);
   document.body.appendChild(root);
 
+  const utilities = root.querySelector<HTMLButtonElement>('.yard-utilities');
+  function setUtilities(open: boolean): void {
+    if (!utilities || utilities.getAttribute('aria-expanded') === String(open)) return;
+    utilities.setAttribute('aria-expanded', String(open));
+    document.body.toggleAttribute('data-yard-utilities', open);
+    window.dispatchEvent(new Event('cot-hud-relayout'));
+  }
   const joy = root.querySelector<HTMLElement>('.joy')!;
   const knob = root.querySelector<HTMLElement>('.knob')!;
   const aimPad = aimLayer.querySelector<HTMLElement>('.aimpad')!;
@@ -495,7 +511,7 @@ export function createTouchControls({
     const aircraft=getFlightKind()==='gunship';
     scope.innerHTML=`${aircraft?uiIconSVG('zoomIn',34):SCOPE}<span class="lb">${t(aircraft?'gallery.view.modeDockHelpZoom':'touch.scope')}</span>`;
     scope.setAttribute('aria-label',t(aircraft?'action.zoomIn':'touch.scopeAria'));
-    if (!layout || !battle) { resetMove(); cancelFireGesture(); }
+    if (!layout || !battle) { resetMove(); cancelFireGesture(); setUtilities(false); }
   }
 
   // -------------------------------------------------------------------------
@@ -825,6 +841,19 @@ export function createTouchControls({
     bus.emit('ui:click', {}); onOpenSettings();
   });
 
+  if (utilities) {
+    tapButton(utilities, () => {
+      bus.emit('ui:click', {});
+      setUtilities(utilities.getAttribute('aria-expanded') !== 'true');
+    });
+    window.addEventListener('pointerdown', (event) => {
+      const target = event.target;
+      if (utilities.getAttribute('aria-expanded') === 'true' && target instanceof Element
+        && !target.closest('.yard-utilities,.cot-vehicle-controls,.cot-cons,.mobile-chrome')) {
+        setUtilities(false);
+      }
+    }, true);
+  }
   bus.on('phase:change', (payload) => {
     const { phase } = payload as { phase?: string };
     battle = phase === 'battle'; syncLayout();
