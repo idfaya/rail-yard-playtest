@@ -18,26 +18,16 @@ import {
   finishHorizonRingAsync,
   sampleSplatNoise,
 } from './terrain.ts';
-// The visual horizon installs the ring the terrain meshes are built with (horizonRingHook.ts).
-import './maps/horizon.ts';
 // Round 73 (2026-09-25): the tall-grass tier and the pressure field its blades bend to
 import { createTallGrass, type TallGrass } from './tallGrass.ts';
 // item 45 (2026-10-22): the ruts behind the tanks
 import { createTrackMarks, trackMarkSegmentsFor, type TrackMarks, type TrackMarksHull } from './trackMarks.ts';
 import type { GroundDisturbance } from './groundPressure.ts';
 import type { HeightField, TerrainMapConfig } from './terrain.ts';
-import {
-  createVegetation,
-  createVegetationAsync,
-  outlandAdoptable,
-  outlandTreesEnabled,
-} from './vegetation.ts';
 import type { OutlandTreeSpec, TreeObstacle } from './vegetation.ts';
 import { bindHorizonForestImpostors } from './horizonForestImpostors.ts';
 import type { HorizonPanoramaHandle } from './horizonPanorama.ts';
 import type { createProps } from './props.ts';
-import { borderArchitectureIdOf } from './borderFarmsteads.ts';
-import { loadRegionalArchitectures } from './maps/regional/index.ts';
 import { createGroundLitter, groundLitterProfile, type GroundLitter, type GroundLitterConfig } from './groundLitter.ts';
 import type { CrushableRecord } from './props.ts';
 import { createGroundCoverClearance } from './groundCoverClearance.ts';
@@ -79,8 +69,18 @@ import { installTerrainCraterMesh } from './terrainCraterMesh.ts';
 import { mapCraterStamps, type MapCraterStamp } from './mapCraters.ts';
 import { createGroundCoverCraters, type GroundCoverStaticLift } from './groundCoverCraters.ts';
 
+// Standard maps install the visual horizon before any synchronous build.
+// The standalone brick yard has its own finite board and no horizon meshes.
+const standardScenery = import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1' ? null
+  : (await Promise.all([import('./vegetation.ts'), import('./maps/horizon.ts')]))[0];
+
+function standardWorldScenery() {
+  if (!standardScenery) throw new Error('Standard scenery is unavailable in the Brick Yard preview.');
+  return standardScenery;
+}
+
 type EngineContext = Parameters<typeof buildTerrainMeshes>[1] &
-  Parameters<typeof createVegetation>[1] &
+  Parameters<typeof import('./vegetation.ts')['createVegetation']>[1] &
   Parameters<typeof createProps>[1] & {
   scene: THREE.Scene;
   /** Releases a lit material from the cascaded-shadow setup (main.ts engine context). */
@@ -143,6 +143,13 @@ function isTerrainRoot(root: ReturnType<typeof buildTerrainMeshes>): root is Ter
   return typeof root.userData.updateLOD === 'function';
 }
 
+function createBoardTerrainRoot(): TerrainRoot {
+  const root = new THREE.Group();
+  root.name = 'brick-yard-terrain';
+  root.userData.updateLOD = () => {};
+  return requireTerrainRoot(root);
+}
+
 function requireTerrainRoot(root: ReturnType<typeof buildTerrainMeshes>): TerrainRoot {
   if (!isTerrainRoot(root)) {
     throw new TypeError('terrain root is missing its LOD update contract');
@@ -161,7 +168,17 @@ export interface ConcealmentDisc {
   add: number;
 }
 
-type VegetationRuntime = ReturnType<typeof createVegetation>;
+type VegetationRuntime = ReturnType<typeof import('./vegetation.ts')['createVegetation']>;
+
+const emptyGrassWorkState: ReturnType<VegetationRuntime['getGrassWorkState']> = {
+  total: 0, built: 0, pendingVisible: 0, pendingAhead: 0, cameraUnknown: 0, active: null, disposed: false,
+  carpet: {
+    stage: 'idle', pending: false, cold: false, requestedGeneration: 0, publishedGeneration: 0, targetGeneration: 0,
+    requestedCell: null, publishedCell: null, buildingCell: null,
+    cellsDone: 0, cellsTotal: 0, candidatesDone: 0, candidatesTotal: 0,
+    instancesDone: 0, instancesTotal: 0, variantCounts: [0, 0], cacheSize: 0,
+  },
+};
 
 interface MapFeatureRecord {
   x: number;
@@ -409,8 +426,9 @@ export function createMap(
   // build cannot await it, so the sky binds the placeholder until it arrives (createMapAsync awaits it)
   if (skyDrawsEarth((config as { sky?: { earth?: number } }).sky)) void loadEarthLand().catch(() => undefined);
   const heightField = createHeightField(seed, config);
-  const terrain = requireTerrainRoot(buildTerrainMeshes(heightField, engineCtx, config));
-  const vegetation = createVegetation(heightField, engineCtx, 2001, config);
+  const terrain = config.brickYard ? createBoardTerrainRoot()
+    : requireTerrainRoot(buildTerrainMeshes(heightField, engineCtx, config));
+  const vegetation = config.brickYard ? null : standardWorldScenery().createVegetation(heightField, engineCtx, 2001, config);
   const props = createEmptyProps();
   return assembleWorld(engineCtx, config, heightField, terrain, vegetation, props);
 }
@@ -436,6 +454,18 @@ export async function createMapAsync(
 ): Promise<WorldRuntime> {
   const engineCtx = engineContext as EngineContext;
   const config: BuildMapConfig = worldBuildConfig(mapId, terrainVariant);
+  // The board supplies all visible surfaces. Keep the same heightfield for
+  // vehicle contact, aiming and the tactical map, without building hidden scenery.
+  if (config.brickYard) {
+    await onStep?.('Surveying terrain', 0);
+    const heightField = fineSlices
+      ? await createHeightFieldAsync(seed, config, fraction => onStep?.('Surveying terrain', fraction * 0.45))
+      : createHeightField(seed, config);
+    await onStep?.('Assembling the brick yard', 0.45);
+    const world = await assembleWorldPaced(engineCtx, config, heightField, createBoardTerrainRoot(), null,
+      createEmptyProps(), fineSlices ? () => Promise.resolve(onStep?.('Sealing the battlefield', 0.94)) : null);
+    return world;
+  }
   // (the 228 entry diet) the land mask of a sky that draws the Earth (the Moon's) loads with its world, beside the
   // terrain, instead of with the game's entry chunk; awaited before the world exists (earthLandAccess.ts)
   // (229) a failed fetch of the mask's chunk no longer fails the world: the sky binds its one-texel placeholder and asks
@@ -447,7 +477,9 @@ export async function createMapAsync(
     : null;
   // The horizon's farmsteads still use the region's architecture.
   const architecture = config.props?.architecture;
-  const regionalStylesReady = loadRegionalArchitectures([architecture, borderArchitectureIdOf(config.id, architecture)]);
+  const regionalStylesReady = Promise.all([import('./borderFarmsteads.ts'), import('./maps/regional/index.ts')])
+    .then(([{ borderArchitectureIdOf }, { loadRegionalArchitectures }]) =>
+      loadRegionalArchitectures([architecture, borderArchitectureIdOf(config.id, architecture)]));
   regionalStylesReady.catch(() => { /* awaited before assembling the world */ });
   // (and the horizon ring's geometry pipeline in its own worker, supplied to the terrain build through the ring's hook and
   // taken after its chunks; a rematch on the same map takes the kept ring instead — horizonRingPrefetch.ts)
@@ -496,7 +528,7 @@ export async function createMapAsync(
       }));
     submitPrograms(terrain);
     await step('Planting vegetation', 0.58);
-    const vegetation = await createVegetationAsync(heightField, engineCtx, 2001, config,
+    const vegetation = await standardWorldScenery().createVegetationAsync(heightField, engineCtx, 2001, config,
       sub('Planting vegetation', 0.58, 0.82), fineSlices);
     submitPrograms(vegetation.group);
     await step('Placing structures', 0.82);
@@ -563,7 +595,7 @@ function assembleWorld(
   config: BuildMapConfig,
   heightField: WorldHeightField,
   terrain: TerrainRoot,
-  vegetation: VegetationRuntime,
+  vegetation: VegetationRuntime | null,
   props: PropsRuntime,
 ): WorldRuntime {
   const steps = assembleWorldSteps(engineCtx, config, heightField, terrain, vegetation, props, false);
@@ -583,7 +615,7 @@ async function assembleWorldPaced(
   config: BuildMapConfig,
   heightField: WorldHeightField,
   terrain: TerrainRoot,
-  vegetation: VegetationRuntime,
+  vegetation: VegetationRuntime | null,
   props: PropsRuntime,
   pace: (() => Promise<void>) | null,
 ): Promise<WorldRuntime> {
@@ -620,7 +652,7 @@ function* assembleWorldSteps(
   config: BuildMapConfig,
   heightField: WorldHeightField,
   terrain: TerrainRoot,
-  vegetation: VegetationRuntime,
+  vegetation: VegetationRuntime | null,
   props: PropsRuntime,
   sliced: boolean,
 ): Generator<void, WorldRuntime, void> {
@@ -636,19 +668,20 @@ function* assembleWorldSteps(
   const visibleWaterSheet = !!minimapSplat?.seaLake && !layout.terrain?.frozenMarshes;
   // ground lane (2026-10-03): the trees are placed — the terrain draws its forest floor under them and no field there,
   // and the ground tiers built below (the litter, the tall grass) read the same cover
-  if (vegetation._woodsMask) terrain.userData.applyWoodsMask?.(vegetation._woodsMask);
+  if (vegetation?._woodsMask) terrain.userData.applyWoodsMask?.(vegetation._woodsMask);
 
   const group = new THREE.Group();
   group.name = 'world-' + config.id;
   const board = config.brickYard
     ? createBrickYardBoard((x, z) => heightField.getHeightAt(x, z), material => engineCtx.setupShadowMaterial?.(material))
     : null;
-  group.add(terrain, vegetation.group, props.group);
+  group.add(terrain);
+  if (vegetation) group.add(vegetation.group);
+  group.add(props.group);
   if (board) {
     group.add(board.root);
     heightField.getDriveGripAt = (x, z) => yardTileAt(x, z) === 'I' ? .35 : 1;
     terrain.visible = false;
-    vegetation.group.visible = false;
     props.group.visible = false;
   }
   bindRockBeds(terrain, props.group);
@@ -662,8 +695,8 @@ function* assembleWorldSteps(
   // tiers draw the ring's trees (vegetation.ts adoptOutlandTrees: near, far, cross-fade, scope promotion), the rest
   // keep their quads. Only this client assembly adopts (an atlas means a renderer): Node, server and receipt worlds keep
   // their records; `?outlandTrees=0` keeps every quad (the A/B).
-  const adoptOutland = !!vegetation._treeImpostors && outlandTreesEnabled();
-  if (ringForest && vegetation._treeImpostors) {
+  const adoptOutland = !!vegetation?._treeImpostors && standardWorldScenery().outlandTreesEnabled();
+  if (ringForest && vegetation?._treeImpostors) {
     bindHorizonForestImpostors(ringForest, {
       // GND (2026-10-15): the forest over the line takes its own mix (VegetationConfig `ringMix`, else the rim's)
       library: vegetation._treeImpostors, rimMix: vegetation._ringMix, rimTreeHeightM: vegetation._rimTreeHeightM,
@@ -675,7 +708,7 @@ function* assembleWorldSteps(
       releaseMaterial: (material) => engineCtx.releaseShadowMaterial?.(material),
       ...(adoptOutland ? {
         formVariant: vegetation._treeFormVariant,
-        adoptWithin: (tree: { x: number; z: number }) => outlandAdoptable(tree.x, tree.z),
+        adoptWithin: (tree: { x: number; z: number }) => standardWorldScenery().outlandAdoptable(tree.x, tree.z),
         adopt: (trees: readonly OutlandTreeSpec[]) => vegetation.adoptOutlandTrees(trees),
       } : {}),
     });
@@ -683,7 +716,7 @@ function* assembleWorldSteps(
   // the horizons stream (2026-10-13): the Hinterland's near trees draw from the same atlas (hinterland/trees.ts), now
   // or when its worker answers
   const hinterlandRoot = terrain.getObjectByName('hinterland-root');
-  if (hinterlandRoot && vegetation._treeImpostors) {
+  if (hinterlandRoot && vegetation?._treeImpostors) {
     bindHinterlandTreeImpostors(hinterlandRoot, {
       library: vegetation._treeImpostors, rimMix: vegetation._ringMix, rimTreeTint: vegetation._rimTreeTint,
       setupMaterial: (material, hook) => engineCtx.setupShadowMaterial?.(material, hook),
@@ -691,7 +724,7 @@ function* assembleWorldSteps(
         formVariant: vegetation._treeFormVariant,
         // (HORIZONS review, integ/225: Glacier's depth remap draws the land past the square's exit + 60 m nearer, and
         // adopted trees in the battlefield's pools don't take it, so remapped land hid them) adopt only within 40 m
-        adoptWithin: (tree: { x: number; z: number }) => outlandAdoptable(tree.x, tree.z, HINTERLAND_DEPTH_MARGIN_M - 20),
+        adoptWithin: (tree: { x: number; z: number }) => standardWorldScenery().outlandAdoptable(tree.x, tree.z, HINTERLAND_DEPTH_MARGIN_M - 20),
         adopt: (trees: readonly OutlandTreeSpec[]) => vegetation.adoptOutlandTrees(trees),
       } : {}),
     });
@@ -732,8 +765,8 @@ function* assembleWorldSteps(
   // (260, the rooms census: the freeze, the craters' stamps and the ground occlusion's start were one 55-117 ms step)
   yield;
 
-  const obstacles = board?.obstacles ?? [...props.obstacles, ...vegetation.treeObstacles];
-  const colliders = board?.colliders ?? [...props.colliders, ...vegetation.treeObstacles];
+  const obstacles = board?.obstacles ?? [...props.obstacles, ...(vegetation?.treeObstacles ?? [])];
+  const colliders = board?.colliders ?? [...props.colliders, ...(vegetation?.treeObstacles ?? [])];
   // DST-04 (2026-10-15): the map's pre-placed craters as bowls, decided once on this build's own records
   // (world/mapCraters.ts); every match on this world lays them first, and the shards carry them for the authority
   const mapCraters = mapCraterStamps(props.mapCraterSites, obstacles, heightField);
@@ -797,16 +830,16 @@ function* assembleWorldSteps(
   // Keep the seal's work visible in load diagnostics: it runs after the
   // sliced vegetation builder, so its work is not in that builder's timings.
   const groundCoverSeal = { ms: 0 };
-  yield* timedSteps(vegetation.groundCoverSealSteps(groundCoverClearance()), groundCoverSeal);
+  if (vegetation) yield* timedSteps(vegetation.groundCoverSealSteps(groundCoverClearance()), groundCoverSeal);
   const shrubClearanceStarted = performance.now();
   // the scenery lane (b12; Fjord, wave 74: foliage cards through a boulder): and no shrub stands inside a boulder or a
   // structure the props placed after it — cosmetic, its cover disc stays (shrubClearance.ts)
-  group.userData.shrubsCleared = clearShrubsFromSolids(vegetation.group, groundCoverClearance());
+  group.userData.shrubsCleared = vegetation ? clearShrubsFromSolids(vegetation.group, groundCoverClearance()) : 0;
   // (sealed lane 2026-10-10, the owner's map vehicles) and no shrub's crown stands inside a parked vehicle or cart: the
   // core rule above kept a bush whose centre stood beside a truck, its cards through the cab (props.ts
   // parkedVehicleObstacles). Cosmetic, as the seal is.
   const parkedVehicles = (props.group.userData.parkedVehicleObstacles as CollisionRecord[] | undefined) ?? [];
-  if (parkedVehicles.length) {
+  if (vegetation && parkedVehicles.length) {
     group.userData.shrubsClearedFromVehicles = clearShrubsFromSolids(vegetation.group,
       createGroundCoverClearance(createObstacleGrid(parkedVehicles)), 1);
   }
@@ -981,7 +1014,7 @@ function* assembleWorldSteps(
    * frame rendered without an update (the Studio's export steps and captures). O(1) when nothing is new. */
   function followGroundCover(): void {
     groundCoverCraters.sync(boundGroundOverlay);
-    vegetation.followCraters?.(groundCoverCraters);
+    vegetation?.followCraters?.(groundCoverCraters);
     tallGrass.followCraters?.(groundCoverCraters);
     litter.followCraters?.(groundCoverCraters);
   }
@@ -1038,7 +1071,7 @@ function* assembleWorldSteps(
       terrain.userData.cancelSourcedTextures?.();
       delete terrain.userData.cancelSourcedTextures;
       unregisterDestructibles();
-      vegetation.dispose();
+      vegetation?.dispose();
       board?.dispose();
       // (2026-10-09, the shadows lane) the ground occlusion's worker and texture (structureGroundOcclusion.ts)
       if (groundOcclusion) {
@@ -1056,7 +1089,7 @@ function* assembleWorldSteps(
     layoutTier: getDeviceTier(),
     minimapTextureState,
     // Checkpoint-only diagnostics; never force streaming or alter readiness.
-    getGrassWorkState: () => ({ ...vegetation.getGrassWorkState(), swardNearPending: tallGrass.nearPending() }),
+    getGrassWorkState: () => ({ ...(vegetation?.getGrassWorkState() ?? emptyGrassWorkState), swardNearPending: tallGrass.nearPending() }),
     getFieldWallWorkState: () => ({ pending: (props.group.userData.fieldWallLod as { pending?: number } | undefined)?.pending ?? 0 }),
     /** Round 73: the tall-grass tier (diagnostics and the round's probes: state, meshes, the press field). */
     _tallGrass: tallGrass,
@@ -1075,7 +1108,7 @@ function* assembleWorldSteps(
      * SPOTTING WIRING: vegetation concealment discs for src/sim/spotting.ts.
      * @returns {Array<{x:number,z:number,r:number,add:number}>}
      */
-    getConcealment: () => board?.concealers ?? vegetation.concealers ?? [],
+    getConcealment: () => board?.concealers ?? vegetation?.concealers ?? [],
     getMapCraters: () => mapCraters,
     // effects_combat r1: crushable props (telegraph poles + world-dressing r1
     // 'loop'-class small clutter) — hull overlap in main.ts triggers
@@ -1132,7 +1165,7 @@ function* assembleWorldSteps(
       if (board) return board.crush(ob, cause);
       const settled = options?.settled === true;
       if (isTreeObstacle(ob)) {
-        const toppled = vegetation.crushTree(ob, dx, dz, settled);
+        const toppled = vegetation?.crushTree(ob, dx, dz, settled);
         if (toppled) {
           ob.crushed = true;
           ob.dead = true;
@@ -1153,7 +1186,7 @@ function* assembleWorldSteps(
       groundCoverCraters.resetHoles(); // ground lane: the battle's presentation holes go with it
       board?.reset();
       if (props.resetDestructibles) props.resetDestructibles();
-      if (vegetation.resetToppled) vegetation.resetToppled();
+      vegetation?.resetToppled();
       trackMarks.reset(); // item 45: every battle starts on unmarked ground
     },
     pressHull: (x: number, z: number, yaw: number, halfLength: number, halfWidth: number) => {
@@ -1162,9 +1195,9 @@ function* assembleWorldSteps(
     setCrushSweeps: (on: boolean) => { props.setCrushSweeps?.(on); },
     advanceDestruction: (dt: number) => {
       props.advanceDestructibles?.(dt);
-      vegetation.advanceToppled?.(dt);
+      vegetation?.advanceToppled?.(dt);
     },
-    advanceToppledVegetation: (dt: number) => { vegetation.advanceToppled?.(dt); },
+    advanceToppledVegetation: (dt: number) => { vegetation?.advanceToppled?.(dt); },
     spawnPoints,
     /** @returns minimap features; the water split is sampled once per world (the battle's audio reads them mid-fight) */
     getMinimapFeatures: () => {
@@ -1179,7 +1212,7 @@ function* assembleWorldSteps(
         )),
         buildings: props.features.buildings.map((building) => ({ ...building })),
         tacticalBeats: props.features.tacticalBeats.map((beat) => ({ ...beat })),
-        treeClusters: vegetation._clusters.map((cluster: { x: number; z: number; r: number }) => ({
+        treeClusters: (vegetation?._clusters ?? []).map((cluster: { x: number; z: number; r: number }) => ({
           x: cluster.x, z: cluster.z, r: cluster.r,
         })),
         waterOrSoft: [...layout.marshes, ...layout.lakes].map((disc: LayoutDisc) => ({
@@ -1225,7 +1258,7 @@ function* assembleWorldSteps(
       terrain.userData.updateLOD(cameraPos);
       // ground lane (crater-render-spec §C): the cover in a crater's reach, after the terrain took the same stamps
       groundCoverCraters.sync(boundGroundOverlay);
-      vegetation.followCraters?.(groundCoverCraters);
+      vegetation?.followCraters?.(groundCoverCraters);
       tallGrass.followCraters?.(groundCoverCraters);
       litter.followCraters?.(groundCoverCraters);
       trackMarks.followCraters(groundCoverCraters); // item 45: a crater takes the ruts in its bowl, re-seats its flank's
@@ -1234,7 +1267,7 @@ function* assembleWorldSteps(
       terrain.userData.updateWater?.(dt, waterAnchor.x, waterAnchor.z);
       // (260, the rooms census: the trees' first partition and the sward's cold fill were one 205 ms update of the opening
       // warm) the sward takes no candidates in the update that built the trees' whole partition; its cells resume the next
-      const partitioned = vegetation.update(dt, cameraPos, cameraFwd, focusPos, viewCamera);
+      const partitioned = vegetation?.update(dt, cameraPos, cameraFwd, focusPos, viewCamera);
       bakePanorama(); // a no-op once baked
       litter.update(cameraPos);
       tallGrass.update(dt, cameraPos, focusPos, cameraFwd, !partitioned); // round 73: the sward's ring, wind and press
@@ -1260,11 +1293,11 @@ function* assembleWorldSteps(
     setTerrainStreamFocus(position: THREE.Vector3 | null) {
       (terrain.userData.setStreamFocus as ((p: THREE.Vector3 | null) => void) | undefined)?.(position);
     },
-    warmImpostors: () => { bakePanorama(); return vegetation.warmImpostors(); },
-    warmImpostorsAsync: (waitLinks) => { bakePanorama(); return vegetation.warmImpostorsAsync(waitLinks); },
+    warmImpostors: () => { bakePanorama(); return vegetation?.warmImpostors() ?? false; },
+    warmImpostorsAsync: (waitLinks) => { bakePanorama(); return vegetation?.warmImpostorsAsync(waitLinks) ?? Promise.resolve(false); },
     warmSimulationPrograms: () => (terrain.userData.compileWaterPrograms?.() ?? 0) + tallGrass.compilePrograms(),
     /** Freeze hook for screenshots. @param {number} t wind time, seconds */
-    setWindTime(t: number) { vegetation.setWindTime(t); terrain.userData.setWaterTime?.(t); tallGrass.setWindTime(t); },
+    setWindTime(t: number) { vegetation?.setWindTime(t); terrain.userData.setWaterTime?.(t); tallGrass.setWindTime(t); },
     updateProps(dt: number, cameraPos: THREE.Vector3) { if (props.updateProps) props.updateProps(dt, cameraPos); },
     syncGround() {
       (terrain.userData.syncGroundOverlay as (() => void) | undefined)?.();
@@ -1296,7 +1329,7 @@ function* assembleWorldSteps(
       aimDistM: number | null = null,
     ) {
       sniperShare = f;
-      vegetation.setSniperFade(f, immediate, fovDeg, aimDistM);
+      vegetation?.setSniperFade(f, immediate, fovDeg, aimDistM);
       // round 73: the blades clear the scope corridor with the tufts (item 259: with See-through foliage on)
       tallGrass.setSniperFade(foliageSeeThrough ? f : 0, immediate);
     },
@@ -1305,7 +1338,7 @@ function* assembleWorldSteps(
     setFoliageSeeThrough(on: boolean) {
       if (on === foliageSeeThrough) return;
       foliageSeeThrough = on;
-      vegetation.setSeeThrough(on);
+      vegetation?.setSeeThrough(on);
       tallGrass.setSniperFade(on ? sniperShare : 0);
     },
     group,

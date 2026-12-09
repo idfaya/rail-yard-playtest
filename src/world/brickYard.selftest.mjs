@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { Matrix4, Vector3 } from 'three';
+import { Matrix4, Scene, Vector3 } from 'three';
 import { YARD_BOARD_HALF_M, YARD_BRICK_SECTION_HEIGHT_M, YARD_CELL_M, YARD_DEPLOYMENT, YARD_HQ, YARD_ROWS, planYardRoute, yardCellAt, yardTileCenter } from '../sim/brickYardLayout.ts';
 import { createMatchPlacement, matchPlacementAnchors } from '../sim/matchPlacement.ts';
 import { BRICK_YARD_HALF_EXTENT_M, brickYardRuleset } from '../sim/matchRuleset.ts';
 import { createBrickYardBoard } from './brickYardBoard.ts';
+import { createMap, createMapAsync } from './map.ts';
 import { createObstacleGrid, hullYieldingRecord, nearestColliderHitAlongRay, shellPassesThroughCollisionRecord } from './collision.ts';
 
 assert.equal(YARD_ROWS.length, 13);
@@ -138,4 +139,28 @@ for (const start of YARD_DEPLOYMENT.bravo) {
   assert.deepEqual(yardCellAt(...route.at(-1)), [6, 10]);
 }
 board.dispose();
+// The paced browser build must supply exactly the same gameplay world as
+// the synchronous build without bringing up parent-map terrain streaming.
+const yardOptions = { mapId: 'railyard', terrainVariant: 'brick-yard' };
+const syncYard = createMap({ scene: new Scene() }, yardOptions);
+const stages = [];
+const pacedYard = await createMapAsync({ scene: new Scene() }, yardOptions,
+  (stage) => { stages.push(stage); }, { fineSlices: true });
+try {
+  assert.ok(stages.includes('Assembling the brick yard'));
+  assert.ok(!stages.includes('Building terrain meshes'));
+  assert.deepEqual(pacedYard.spawnPoints, syncYard.spawnPoints);
+  assert.deepEqual(pacedYard.getMinimapFeatures().tileRows, YARD_ROWS);
+  assert.equal(pacedYard.warmTerrainLookahead(new Vector3(0, 2, -72), 100), 0);
+  assert.equal(pacedYard.getGrassWorkState().total, 0);
+  const start = new Vector3(0, 2, -72);
+  const direction = new Vector3(0, 0, 1);
+  const hit = pacedYard.raycast(start, direction, 180);
+  assert.equal(hit?.record?.kind, 'wallstone');
+  assert.equal(hit.dist, syncYard.raycast(start, direction, 180).dist);
+  assert.equal(pacedYard.raycast(start, new Vector3(0, -1, 0), 5)?.kind, 'terrain');
+} finally {
+  syncYard.dispose();
+  pacedYard.dispose();
+}
 console.log('brickYard.selftest: tile navigation, shared ray occlusion, independent width and height segments, steel, water, concealment and rematch');

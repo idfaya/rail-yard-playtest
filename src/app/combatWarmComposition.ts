@@ -292,6 +292,9 @@ export function createCombatWarmComposition({
     const trace = await module.runFirstBattleCoveredWarm({
       renderer: renderer as unknown as Parameters<typeof module.runFirstBattleCoveredWarm>[0]['renderer'],
       getBattleVisuals, combatWarm, warmVisionSteps, devTrace,
+      // Brick Yard's countdown starts behind intact lanes; prepare later
+      // effects during rollout using the existing frame-budgeted warm.
+      deferOptionalEffects: import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1',
     }, yieldForBudget, onProgress);
     // once a renderer, whatever it met: a stage it could not finish is the deferred warm's, never another entry's cost
     firstBattleWarmed = true;

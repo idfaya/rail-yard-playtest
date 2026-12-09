@@ -101,6 +101,7 @@ export interface FirstBattleWarmTrace {
 }
 
 interface FirstBattleWarmPorts {
+  deferOptionalEffects?: boolean;
   renderer: ContextProgramRenderer;
   getBattleVisuals(): Pick<BattleVisualStreamer<BattleVisualEntity & BattleEntity>, 'stream'>;
   combatWarm: {
@@ -122,7 +123,7 @@ interface FirstBattleWarmPorts {
  * Called once a renderer by app/combatWarmComposition.ts warmFirstBattleCovered (later battles skip it).
  */
 export async function runFirstBattleCoveredWarm(
-  { renderer, getBattleVisuals, combatWarm, warmVisionSteps, devTrace = null }: FirstBattleWarmPorts,
+  { renderer, getBattleVisuals, combatWarm, warmVisionSteps, devTrace = null, deferOptionalEffects = false }: FirstBattleWarmPorts,
   yieldForBudget: WorkYielder,
   onProgress: ((fraction: number) => void) | null = null,
 ): Promise<FirstBattleWarmTrace> {
@@ -153,11 +154,13 @@ export async function runFirstBattleCoveredWarm(
     catch (error) { trace.enemyUniforms = String((error as Error)?.message ?? error).slice(0, 120); }
     mark('enemyVisuals', 0.3);
     await unlessLinksUnfinished('openingEffects', () => combatWarm.warmOpeningChunked(6, yieldForBudget, { covered: true }));
-    mark('openingEffects', 0.4);
-    await unlessLinksUnfinished('rareEffects', () => combatWarm.warmRareChunked(6, yieldForBudget, { covered: true }));
-    mark('rareEffects', 0.75);
-    await unlessLinksUnfinished('visionPrograms', async () => { for (const _ of warmVisionSteps()) await yieldForBudget(true); });
-    mark('visionPrograms', 1);
+    mark('openingEffects', deferOptionalEffects ? 1 : 0.4);
+    if (!deferOptionalEffects) {
+      await unlessLinksUnfinished('rareEffects', () => combatWarm.warmRareChunked(6, yieldForBudget, { covered: true }));
+      mark('rareEffects', 0.75);
+      await unlessLinksUnfinished('visionPrograms', async () => { for (const _ of warmVisionSteps()) await yieldForBudget(true); });
+      mark('visionPrograms', 1);
+    }
   } catch (error) {
     trace.failed = String((error as Error)?.message ?? error).slice(0, 200);
     console.warn('[warm] the first battle\'s covered warm stopped (the deferred warm finishes it):', error);
