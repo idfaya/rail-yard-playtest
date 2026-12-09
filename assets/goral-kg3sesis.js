@@ -1,1 +1,0 @@
-export{t as GORAL_STYLE,n as logWork}from"./goral-ieb9igi8.js";

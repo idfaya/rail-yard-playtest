@@ -1,0 +1,1 @@
+import{i as e,r as t}from"./decorPlanWire-e91smztx.js";var n=globalThis;n.onmessage=r=>{let{id:i,request:a}=r.data;try{let r=e(a);n.postMessage({id:i,reply:r},r?t(r):[])}catch(e){n.postMessage({id:i,error:e instanceof Error?e.message:String(e)})}};

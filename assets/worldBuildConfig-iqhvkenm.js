@@ -1,1 +1,0 @@
-export{t as worldBuildConfig}from"./worldBuildConfig-lp0p4k4h.js";
