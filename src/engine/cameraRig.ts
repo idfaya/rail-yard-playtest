@@ -27,11 +27,12 @@ import { createIsometricCamera } from './isometricCamera.ts';
 import { staticMergePartMatrixWorld, staticMergePartsOf } from '../vehicles/staticMergeParts.ts';
 import { A11Y } from '../ui/accessibilityPreferences.ts';
 import {
-  CHASE_BASE_DISTANCE_M, CHASE_PITCH_RAD, chaseTankFromDims, solveChaseFraming,
+  CHASE_PITCH_RAD, chaseTankFromDims, solveChaseFraming,
   type ChaseBands, type ChaseCameraSettings, type ChaseFraming, type ChaseTank,
 } from './chaseFraming.ts';
 
 const ORBIT_STEPS = [24, 18, 13, 9, 6, 4]; // meters, wheel-in moves toward the end
+const DEFAULT_ORBIT_STEP = 2;
 const SNIPER_ZOOMS_BASE = [2, 4, 8];
 const SNIPER_ZOOMS_FULL = [2, 4, 8, 16, 25]; // ×16/×25 behind rig._increasedZoom
 const BASE_FOV_DEG = 60;
@@ -208,7 +209,7 @@ interface CinematicState {
   endYaw: number;
   fwd: THREE.Vector3;
   curve: THREE.CatmullRomCurve3;
-  /** The curve's last control point (the chase pose's offset from the pivot) and its direction (the -10 degree look). */
+  /** The curve's last control point (the chase pose's offset from the pivot) and its direction (the chase reference pitch). */
   chase: THREE.Vector3;
   chaseDir: THREE.Vector3;
 }
@@ -258,7 +259,7 @@ export interface CameraRig {
   exitSniper(restorePreviousOrbit?: boolean): void;
   getAimRay(outOrigin: THREE.Vector3, outDirection: THREE.Vector3): void;
   setExternalPose(position: THREE.Vector3, target: THREE.Vector3, fovDeg?: number): void;
-  snapArcade(step: number, orbitYaw: number, orbitPitch: number): void;
+  snapArcade(step: number, orbitYaw: number, orbitPitch?: number): void;
   snapSniper(zoom: number, aimYaw: number, aimPitch: number): void;
   release(): void;
   /** The chase framing in force (chaseFraming.ts), solved on a band, setting or tank change. */
@@ -317,7 +318,7 @@ export function createCameraRig(
 
   // Shared aim angles (both modes; switching modes never snaps the view).
   let aimYaw = 0;
-  let aimPitch = THREE.MathUtils.degToRad(-10);
+  let aimPitch = CHASE_PITCH_RAD;
   // The sight ray always follows the camera. Gun-hold/free-look is a single
   // simulation flag sampled by playerFrameInput: it freezes the articulated
   // turret/gun lay without creating a second camera angle or stale world aim
@@ -330,7 +331,7 @@ export function createCameraRig(
   let prevAimHold = false;
   let aimHoldLatched = false;
 
-  let step = 2; // ORBIT_STEPS index — 13 m default
+  let step = DEFAULT_ORBIT_STEP;
   let dist = ORBIT_STEPS[step];
   // gameplay_feel r6 (round critique MINOR): the arcade orbit step the player
   // scoped in FROM — Shift-exit restores it (WoT behavior) instead of dumping
@@ -431,7 +432,7 @@ export function createCameraRig(
 
   /** The default orbit steps scaled by the framing (the wheel keeps its ladder about the framed default). */
   function orbitDistance(index: number): number {
-    return THREE.MathUtils.clamp(ORBIT_STEPS[index] * framing.distanceM / CHASE_BASE_DISTANCE_M, ORBIT_MIN_M, ORBIT_MAX_M);
+    return THREE.MathUtils.clamp(ORBIT_STEPS[index] * framing.distanceM / ORBIT_STEPS[DEFAULT_ORBIT_STEP], ORBIT_MIN_M, ORBIT_MAX_M);
   }
 
   /** The view's screen right at `yaw` (the shoulder's side: forward × up). */
@@ -813,7 +814,7 @@ export function createCameraRig(
     // the flyby lands on the framed chase pose (its pivot and default step: a band or a setting can change mid-flight)
     refreshFraming(player);
     pivotTargetFor(player, _pivotTarget, framing.pivotAboveM);
-    activeCinematic.chase.copy(activeCinematic.chaseDir).multiplyScalar(-orbitDistance(2));
+    activeCinematic.chase.copy(activeCinematic.chaseDir).multiplyScalar(-orbitDistance(DEFAULT_ORBIT_STEP));
     // path position: world-frame offsets from the (moving) pivot
     activeCinematic.curve.getPoint(k < 0.97 ? k : 0.97 + (k - 0.97) * 0.999, _desired);
     _desired.add(_pivotTarget);
@@ -943,11 +944,11 @@ export function createCameraRig(
   function endCinematic(player: CameraEntity | null): void {
     if (!cine) return;
     aimYaw = cine.endYaw;
-    aimPitch = THREE.MathUtils.degToRad(-10);
+    aimPitch = CHASE_PITCH_RAD;
     cine = null;
     setLetterbox(false);
     rig.mode = 'ARCADE';
-    step = 2;
+    step = DEFAULT_ORBIT_STEP;
     if (player) {
       // the pivot and the step land where the flyby did; its lens (60 degrees, centred, no shift) glides to the
       // framing's from there (the snap set the framing's: the zero-step solve puts the flyby's back)
@@ -1274,11 +1275,11 @@ export function createCameraRig(
       const side = (right.x * SUN_DIR_X + right.z * SUN_DIR_Z) >= 0 ? 1 : -1;
       const P = (rx: number, y: number, fz: number, out = new THREE.Vector3()): THREE.Vector3 =>
         out.set(0, y, 0).addScaledVector(right, rx * side).addScaledVector(fwd, fz);
-      // exact chase-pose offset (solveArcade: pivot - dir(endYaw, -10deg) * the framed default step; solveCinematic keeps
+      // exact chase-pose offset (solveArcade: pivot - dir(endYaw, CHASE_PITCH_RAD) * the framed default step; solveCinematic keeps
       // it on the framing in force)
       const chaseDir = dirFromAngles(endYaw, CHASE_PITCH_RAD, new THREE.Vector3());
       if (player) refreshFraming(player);
-      const chase = chaseDir.clone().multiplyScalar(-orbitDistance(2));
+      const chase = chaseDir.clone().multiplyScalar(-orbitDistance(DEFAULT_ORBIT_STEP));
       // r2: 4th waypoint routed wider + higher (7.5,0.6,-9 -> 9.5,1.6,-10) —
       // the old swing-behind cut over the rear deck through the exhaust
       // plume at ~2.5 s; paired with the solve-time hull standoff clamp.
@@ -1610,7 +1611,7 @@ export function createCameraRig(
      * @param {number} orbitPitch - view pitch in radians (negative = looking down)
      * @returns {void}
      */
-    snapArcade(step_: number, orbitYaw: number, orbitPitch: number): void {
+    snapArcade(step_: number, orbitYaw: number, orbitPitch = CHASE_PITCH_RAD): void {
       external = false;
       rig.externalActive = false;
       cine = null;

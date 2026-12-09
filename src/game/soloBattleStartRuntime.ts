@@ -255,7 +255,7 @@ export function createSoloBattleStartRuntime({
       ui.playerActions.resetConsumables();
       ui.emitConsumableReset();
       ui.rig.release();
-      ui.rig.snapArcade(2, player.state.yaw, -10 * Math.PI / 180);
+      ui.rig.snapArcade(2, player.state.yaw);
       ui.stopShowroom();
       mark('uiAndCamera');
       trace.totalMs = Math.round(now() - startedAt);

@@ -308,7 +308,6 @@ const brickYardEntry = BRICK_YARD_TRIAL || new URLSearchParams(location.search).
 const STUDIO_BOOT_INTENT = !BRICK_YARD_TRIAL && startupIntent.studioRequested;
 const STUDIO_BOOT_MAP = startupIntent.studioMapId;
 
-const DEG = Math.PI / 180;
 const SIM_DT = 1 / 60;
 const VERDANT_GARAGE_POS = Object.freeze({ x: -1500, z: -1500 });
 const GARAGE_POS = new THREE.Vector3(VERDANT_GARAGE_POS.x, 0, VERDANT_GARAGE_POS.z);
@@ -2761,7 +2760,7 @@ function prepareBattleRevealCamera() {
   if (game.ruleset?.watch && watchOwner.current?.prepareReveal()) return;
   if (!game.player || !game.player.state) return;
   rig.release();
-  rig.snapArcade(2, game.player.state.yaw, -10 * DEG);
+  rig.snapArcade(2, game.player.state.yaw);
 }
 // Persistent subject-owned FX resolve against the presentation entity the
 // player actually sees: a network round's actors and the solo roster both

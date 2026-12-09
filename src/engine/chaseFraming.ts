@@ -44,12 +44,16 @@ export interface ChaseCameraSettings {
   cameraFov: number;
 }
 
+const BRICK_YARD_CAMERA = import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1';
+// Raise the sight into the lane and put the tank beside it in the mobile TPS composition.
+const YARD_LANDSCAPE_SHIFT = 0.12;
+
 export const CHASE_CAMERA_DEFAULTS: Readonly<ChaseCameraSettings> = Object.freeze({
   cameraHeight: 0,
   cameraDistance: 1,
-  cameraShoulder: 'centre',
+  cameraShoulder: BRICK_YARD_CAMERA ? 'right' : 'centre',
   cameraFraming: 0,
-  cameraFov: 60,
+  cameraFov: BRICK_YARD_CAMERA ? 53 : 60,
 });
 
 export type ChaseNumericSetting = 'cameraHeight' | 'cameraDistance' | 'cameraFraming' | 'cameraFov';
@@ -69,11 +73,11 @@ export function isChaseShoulder(value: unknown): value is ChaseShoulder {
 }
 
 /** The reference pose's look: the rig's battle-start pitch (endCinematic), the pose the framing is solved in. */
-export const CHASE_PITCH_RAD = -10 * Math.PI / 180;
+export const CHASE_PITCH_RAD = (BRICK_YARD_CAMERA ? -5 : -10) * Math.PI / 180;
 /** The chase's base default step and pivot (the pose before 264): the framing never comes closer, and keeps this pivot
  *  wherever the room allows. */
-export const CHASE_BASE_DISTANCE_M = 13;
-export const CHASE_BASE_PIVOT_M = 1.0;
+const CHASE_BASE_DISTANCE_M = 13;
+export const CHASE_BASE_PIVOT_M = 1;
 /** The farthest the framed default step goes (the tank at two thirds of its base size). */
 const MAX_DISTANCE_M = 19.5;
 /** The nearest fitting distance's bisection steps (6.5 m / 2^10: under a centimetre). */
@@ -95,7 +99,7 @@ const FLOOR_FROM_FRACTION = 0.35;
 /** How far the tank's box keeps beside a floor box for that box to count as over it, px. */
 const FLOOR_SIDE_PAD_PX = 8;
 /** The share of the half width the shoulder puts the tank's centre off the sight. */
-const SHOULDER_SCREEN_FRACTION = 0.28;
+const SHOULDER_SCREEN_FRACTION = BRICK_YARD_CAMERA ? 0.19 : 0.28;
 /** The dispersion ring's ceiling over the shorter side (hud.ts RET_CEIL_FRAC): the risen sight keeps it under the head band. */
 const RING_CEILING_FRACTION = 0.15;
 
@@ -260,7 +264,12 @@ export function solveChaseFraming(width: number, height: number, bands: ChaseBan
   let floorPx = h;
   // (bands measured for another window size are stale: the base pose until the HUD measures this one)
   const live = bands && Math.abs(bands.width - w) < 1.5 && Math.abs(bands.height - h) < 1.5 ? bands : null;
-  if (live) {
+  if (BRICK_YARD_CAMERA && aspect >= 1.6) {
+    // The low chase view gives the arcade sightline precedence over transient HUD chrome.
+    pivot = 0.05;
+    distance = 9.8;
+    shift = YARD_LANDSCAPE_SHIFT;
+  } else if (live) {
     const clear = chaseSightClearPx(h), margin = chaseFloorMarginPx(h);
     // the risen sight keeps its widest ring under the head band
     const ring = RING_CEILING_FRACTION * Math.min(w, h);

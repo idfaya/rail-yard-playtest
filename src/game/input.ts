@@ -414,6 +414,7 @@ const FIRE_PRESS_BUFFER_MS = 250;
 /** Revision of the stored settings record. 2: the perf meter default turned off, so revision-1 records (which saved the
  *  old default along with any other change) keep the new default. */
 const SETTINGS_REVISION = 2;
+const BRICK_YARD_CAMERA_REVISION = import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1' ? 1 : 0;
 
 const AI_DIFFICULTIES: readonly AiDifficulty[] = ['easy', 'normal', 'hard'];
 const RMB_MODES: readonly RmbMode[] = ['hold', 'toggle', 'freelook']; // gunnery r1: see rmbMode
@@ -723,10 +724,20 @@ export function createInput(opts: { lockElement?: HTMLElement | null } = {}): In
       if (typeof storedSettings[k] === 'number') settings[k] = clampChaseSetting(k, storedSettings[k]);
     }
     if (isChaseShoulder(storedSettings.cameraShoulder)) settings.cameraShoulder = storedSettings.cameraShoulder;
+    // Adopt the playtest's shoulder and lens for saved profiles that used the old defaults.
+    if (BRICK_YARD_CAMERA_REVISION && storedSettings.cameraRevision !== BRICK_YARD_CAMERA_REVISION
+      && settings.cameraShoulder === 'centre' && settings.cameraFov === 60
+      && settings.cameraHeight === 0 && settings.cameraDistance === 1 && settings.cameraFraming === 0) {
+      Object.assign(settings, CHASE_CAMERA_DEFAULTS);
+    }
   }
 
   // --- gameplay settings -------------------------------------------------------
   const settings: InputSettings = { ...DEFAULT_SETTINGS };
+  const saveSettings = () => saveJson(SETTINGS_KEY, {
+    ...settings, revision: SETTINGS_REVISION,
+    ...(BRICK_YARD_CAMERA_REVISION ? { cameraRevision: BRICK_YARD_CAMERA_REVISION } : {}),
+  });
   const storedSettings = loadJson(SETTINGS_KEY);
   if (isRecord(storedSettings)) {
     applyStoredSettings(settings, storedSettings);
@@ -742,7 +753,7 @@ export function createInput(opts: { lockElement?: HTMLElement | null } = {}): In
   if (isRecord(storedA11y) && Array.isArray(storedA11y.toggles) && storedA11y.toggles.includes('freeCamera')) {
     if (settings.rmbMode === 'hold') {
       settings.rmbMode = 'toggle';
-      saveJson(SETTINGS_KEY, { ...settings, revision: SETTINGS_REVISION });
+      saveSettings();
     }
     saveJson(LEGACY_A11Y_KEY, { ...storedA11y, toggles: storedA11y.toggles.filter((action) => action !== 'freeCamera') });
   }
@@ -1446,7 +1457,7 @@ export function createInput(opts: { lockElement?: HTMLElement | null } = {}): In
       }
       else if (isCameraNumericKey(key)) settings[key] = clampChaseSetting(key, value);
       else if (VOLUME_KEYS.includes(key)) settings[key] = num(0, 0, 1);
-      saveJson(SETTINGS_KEY, { ...settings, revision: SETTINGS_REVISION });
+      saveSettings();
     },
 
     releaseToggles() {
