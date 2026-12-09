@@ -38,11 +38,11 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
     return mat;
   }
 
-  function makeRecord(b: Box, kind: string, stopsShell: boolean, breakable = false) {
+  function makeRecord(b: Box, kind: string, stopsShell: boolean, shellBreakable = false) {
     const record: CollisionRecord = {
       min: [b.x - b.w / 2, b.y - b.h / 2, b.z - b.d / 2],
       max: [b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2],
-      kind, ...(breakable ? { crushable: true, crushMin: 1000 } : {}),
+      kind, ...(shellBreakable ? { shellBreakable: true } : {}),
     };
     setObbShape(record, b.x, b.z, b.w / 2, b.d / 2, 0);
     obstacles.push(record);

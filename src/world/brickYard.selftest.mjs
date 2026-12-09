@@ -3,7 +3,7 @@ import { Matrix4, Vector3 } from 'three';
 import { YARD_BOARD_HALF_M, YARD_BRICK_SECTION_HEIGHT_M, YARD_CELL_M, YARD_DEPLOYMENT, YARD_HQ, YARD_ROWS, planYardRoute, yardCellAt, yardTileCenter } from '../sim/brickYardLayout.ts';
 import { BRICK_YARD_HALF_EXTENT_M, brickYardRuleset } from '../sim/matchRuleset.ts';
 import { createBrickYardBoard } from './brickYardBoard.ts';
-import { createObstacleGrid, nearestColliderHitAlongRay } from './collision.ts';
+import { createObstacleGrid, hullYieldingRecord, nearestColliderHitAlongRay, shellPassesThroughCollisionRecord } from './collision.ts';
 
 assert.equal(YARD_ROWS.length, 13);
 assert.ok(YARD_ROWS.every(row => row.length === 13));
@@ -35,6 +35,11 @@ function tileBricks(col, row) {
 }
 const pieces = tileBricks(8, 6);
 assert.equal(pieces.length, 4, 'two width segments times two height segments');
+for (const record of board.obstacles.filter(record => record.kind === 'wallstone')) {
+  assert.equal(record.shellBreakable, true, 'both tall and low brick walls break under shell fire');
+  assert.equal(hullYieldingRecord(record), false, 'a live brick segment is solid to every driving hull');
+  assert.equal(shellPassesThroughCollisionRecord(record), false, 'the shell stops on the segment it breaks');
+}
 assert.ok(pieces.every(r => r.max[0] - r.min[0] === YARD_CELL_M / 2
   && r.max[1] - r.min[1] === YARD_BRICK_SECTION_HEIGHT_M
   && r.max[2] - r.min[2] === YARD_CELL_M));
@@ -81,6 +86,7 @@ const plinthHeight = () => {
 };
 assert.ok(plinthHeight() > 0.25 && plinthHeight() < 0.35);
 assert.equal(board.crush(nearLower, 'ram'), false);
+assert.ok(!nearLower.crushed && !nearLower.dead, 'a rejected ram leaves both collision records active');
 assert.equal(board.crush(nearLower, 'shell'), true);
 assert.equal(nearUpper.min[1], 0, 'the undamaged upper segment settles into its own lower section');
 assert.equal(nearUpper.max[1], 4.5);

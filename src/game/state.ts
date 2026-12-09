@@ -2378,7 +2378,7 @@ function crushWorldPropFromShell(
   fortified: FortifiedCoverLedger | null | undefined,
 ): void {
   const record = hit.record;
-  if (!record?.crushable || !world.crushObstacle) return;
+  if (!record || !(record.crushable || record.shellBreakable) || !world.crushObstacle) return;
   // a pillbox stops the round and falls only to accumulated heavy damage (sim/fortifiedCover.ts), as the authority's
   if (isFortifiedCoverRecord(record) && !fortified?.shellHit(record, shell.spec)) return;
   // (Lane C, item 7) heavy plant: a machine-gun bullet stops on it and leaves it standing; a gun round wrecks it
@@ -3478,7 +3478,8 @@ function fellBlastProps(game: SoloGameState, bus: EventBus, world: SoloWorld | n
     _blastFelled.length = 0;
     for (const obstacle of _blastCandidates) {
       // a pillbox takes a burst on its face as a hit (crushWorldPropFromShell), never a fall to a burst beside it
-      if (!obstacle.crushable || obstacle.crushed || obstacle.min[1] > y + radius || isFortifiedCoverRecord(obstacle)) continue;
+      if (!(obstacle.crushable || obstacle.shellBreakable) || obstacle.crushed ||
+          obstacle.min[1] > y + radius || isFortifiedCoverRecord(obstacle)) continue;
       const cx = (obstacle.min[0] + obstacle.max[0]) * 0.5, cz = (obstacle.min[2] + obstacle.max[2]) * 0.5;
       if (Math.hypot(cx - x, cz - z) <= radius) _blastFelled.push(obstacle);
     }

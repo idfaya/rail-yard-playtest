@@ -504,6 +504,8 @@ export interface CollisionRecord {
    * joined to its shape by mergeStructureDecks when the props are built: placement reads the ground band alone. */
   deckParts?: SimpleCollisionShape[];
   crushable?: boolean;
+  /** Solid to a driving hull even though a shell can break the record. */
+  shellBreakable?: boolean;
   crushMin?: number;
   crushKeep?: number;
   kind?: string;
