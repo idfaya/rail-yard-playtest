@@ -79,7 +79,9 @@ export function bakeMasonry(widthM: number, heightM: number): SurfaceMaps {
   const courses = 2 * Math.round(heightM / 0.248);
   const brickWidth = widthM / columns;
   const courseHeight = heightM / courses;
-  return bakeSurface('masonry', 768, Math.round(768 * heightM / widthM), (u, v, out) => {
+  // Keep brick and mortar resolution per metre as the wall spans a larger tile.
+  const pixelsPerMetre = 768 / 4.5;
+  return bakeSurface('masonry', Math.round(pixelsPerMetre * widthM), Math.round(pixelsPerMetre * heightM), (u, v, out) => {
     const joints = grain(u, v, 64, 51, 3918) - 0.5;
     const bed = v * courses + joints * 0.075;
     const row = Math.floor(bed);

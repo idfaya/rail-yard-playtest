@@ -8,6 +8,8 @@ import { createObstacleGrid, nearestColliderHitAlongRay } from './collision.ts';
 assert.equal(YARD_ROWS.length, 13);
 assert.ok(YARD_ROWS.every(row => row.length === 13));
 assert.equal(2 * BRICK_YARD_HALF_EXTENT_M, 512);
+assert.equal(YARD_CELL_M, 18);
+assert.equal(2 * YARD_BOARD_HALF_M, 234);
 assert.equal(brickYardRuleset().yardDefense.playableHalfExtentM, YARD_BOARD_HALF_M);
 const board = createBrickYardBoard(() => 0);
 const query = createObstacleGrid(board.colliders);
@@ -19,8 +21,8 @@ function hitBetween(a, b, height = 2.05) {
 }
 // The opening chase points through the near intersection with a shoulder offset.
 const opening = { x: YARD_DEPLOYMENT.alpha[0].x - 2, z: YARD_DEPLOYMENT.alpha[0].z };
-assert.equal(hitBetween(opening, { x: opening.x, z: -7 }), null);
-assert.equal(hitBetween(opening, { x: opening.x, z: 1 })?.kind, 'wallstone', 'far cover still stops the opening sightline');
+assert.equal(hitBetween(opening, { x: opening.x, z: -YARD_CELL_M * 0.75 }), null);
+assert.equal(hitBetween(opening, { x: opening.x, z: YARD_CELL_M * 0.1 })?.kind, 'wallstone', 'far cover still stops the opening sightline');
 const wall = hitBetween(YARD_DEPLOYMENT.alpha[0], YARD_DEPLOYMENT.bravo[1]);
 assert.equal(wall?.kind, 'wallstone', 'a standing brick block occludes the first view toward the enemy');
 assert.equal(wall.max[1], 4.5, 'the lower wall section is 4.5 metres high');

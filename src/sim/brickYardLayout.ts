@@ -14,7 +14,7 @@ export const YARD_ROWS = [
   'BBB.PRHR.....',
 ] as const;
 
-export const YARD_CELL_M = 9;
+export const YARD_CELL_M = 18;
 export const YARD_BOARD_HALF_M = YARD_ROWS.length * YARD_CELL_M / 2;
 
 export const YARD_BRICK_SECTION_HEIGHT_M = 4.5;

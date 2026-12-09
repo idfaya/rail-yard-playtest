@@ -11,6 +11,7 @@ interface BrickInstance { mesh: THREE.InstancedMesh; coping: THREE.InstancedMesh
 const SECTION_M = YARD_BRICK_SECTION_HEIGHT_M;
 const LOW_WALL_M = 1.75;
 const COPING_HEIGHT_M = 0.20;
+const ASPHALT_REPEAT_M = 9;
 const PLINTH_HEIGHT_M = 0.28;
 
 export function createBrickYardBoard(groundAt: (x: number, z: number) => number, setupShadow?: ShadowSetup) {
@@ -89,11 +90,15 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
       const b = lay(x, z, ground, YARD_CELL_M - .28, 3.55);
       steel.push(b);
       makeRecord(b, 'yard-steel', true);
-      for (const dx of [-1,1]) for (const dz of [-1,1]) steelBolts.push(lay(x + dx * 3.92, z + dz * 3.92, ground + b.h, .20, .10));
+      const boltOffset = b.w / 2 - 0.44;
+      for (const dx of [-1, 1]) for (const dz of [-1, 1]) {
+        steelBolts.push(lay(x + dx * boltOffset, z + dz * boltOffset, ground + b.h, .20, .10));
+      }
     } else if (type === 'F') {
       concealers.push({ x, z, r: YARD_CELL_M * .52, add: .45 });
-      for (let i = 0; i < 12; i++) {
-        const bx = x + (rng() - .5) * 7, bz = z + (rng() - .5) * 7;
+      const brushSpan = YARD_CELL_M - 2;
+      for (let i = 0; i < 36; i++) {
+        const bx = x + (rng() - .5) * brushSpan, bz = z + (rng() - .5) * brushSpan;
         hedges.push({ ...lay(bx, bz, ground, 1.6 + rng() * 1.4, 1.4 + rng(), 2), tint: .54 + rng() * .42 });
       }
     } else if (type === 'H') {
@@ -185,6 +190,7 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
   }
 
   const asphalt = bakeAsphalt();
+  for (const map of [asphalt.albedo, asphalt.properties]) map.repeat.setScalar(YARD_CELL_M / ASPHALT_REPEAT_M);
   pool('tile-asphalt', paving, addSurface(asphalt, .003), block, false);
   pool('tile-water', water, material({ color: 0x173b4b, roughness: .24, metalness: .28 }), block, false);
   pool('tile-ice', ice, material({ color: 0x617f88, roughness: .28, metalness: .16 }), block, false);
@@ -253,7 +259,7 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
   const apronSizeM = 1400;
   const apronMap = asphalt.albedo.clone();
   apronMap.wrapS = apronMap.wrapT = THREE.RepeatWrapping;
-  apronMap.repeat.setScalar(apronSizeM / YARD_CELL_M);
+  apronMap.repeat.setScalar(apronSizeM / ASPHALT_REPEAT_M);
   apronMap.needsUpdate = true;
   textures.push(apronMap);
   const apronGeo = new THREE.PlaneGeometry(apronSizeM, apronSizeM);
