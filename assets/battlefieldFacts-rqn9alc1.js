@@ -1,0 +1,1 @@
+export{t as battlefieldFacts,n as battlefieldList}from"./battlefieldFacts-fkawl03w.js";

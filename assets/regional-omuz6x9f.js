@@ -1,0 +1,1 @@
+export{t as ARCHITECTURE_STYLES,n as ARCHITECTURE_STYLE_IDS,r as KIT_LEGACY_MAPS,i as buildRegionalParts,a as kitLegacy,o as loadRegionalArchitectures,s as rebuildRegionalStructure,c as rebuildRegionalStructureSteps,l as regionalKitPlanOf,u as resolveRegionalArchitecture}from"./regional-kdqk0v1l.js";

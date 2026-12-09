@@ -1,0 +1,1 @@
+function e(e){let t=e;return!e.isInterleavedBufferAttribute&&!t.normalized&&t.itemSize===3&&t.array instanceof Float32Array?t.array:null}function t(e){return e.itemSize===1&&!e.normalized&&(e.array instanceof Uint16Array||e.array instanceof Uint32Array)?e.array:null}export{t as n,e as t};

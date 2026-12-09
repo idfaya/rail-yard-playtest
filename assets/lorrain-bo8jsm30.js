@@ -1,0 +1,1 @@
+export{t as LORRAIN_STYLE}from"./lorrain-f4n74u10.js";
