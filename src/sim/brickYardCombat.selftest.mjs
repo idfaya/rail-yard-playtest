@@ -6,6 +6,7 @@ import { createCombatState, resolveShellHit, startPostShotReload } from './damag
 import { consumeAmmunition } from './ammunition.ts';
 import { createShell } from './ballistics.ts';
 import { capturePenetrationPreview } from '../game/penetrationPreview.ts';
+import { penetrationCameraOffset } from '../ui/penetrationCutaway.ts';
 
 const ruleset = brickYardRuleset();
 const { yardDefense: yard } = ruleset;
@@ -131,6 +132,13 @@ for (const [index, value] of rotatedPreview.markers[0].point.entries()) {
   assert.ok(Math.abs(value - preview.markers[0].point[index]) < 1e-10);
 }
 assert.equal(capturePenetrationPreview({ ...lethal, kind: 'nonpen' }, rack.state, previewArmor), null);
+
+for (const direction of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+  const [x, y, z] = penetrationCameraOffset({ entry: [0, 1, 0], direction });
+  assert.ok(x * direction[0] + z * direction[2] < -.6, 'the camera stays on the incoming side');
+  assert.ok(y > 0, 'the view is elevated');
+}
+assert.ok(penetrationCameraOffset({ entry: [2, 1, 0], direction: [0, -1, 0] })[0] > 0);
 
 const ammunition = makeTarget();
 assert.equal(rulesetUnlimitedFor(ruleset, ammunition), false);

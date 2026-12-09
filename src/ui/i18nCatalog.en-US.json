@@ -4623,8 +4623,6 @@
   "shotInfo.machineGun": "Machine gun",
   "shotInfo.previewPenetration": "Penetration",
   "shotInfo.previewDestroyed": "Tank destroyed",
-  "shotInfo.previewSide": "Side",
-  "shotInfo.previewTop": "Top",
   "shotInfo.machineGunSummary": "{hits} hits · {pens} penetrations · {blocked} blocked · {damage} damage",
   "shotInfo.missileImpact": "Missile impact",
   "shotInfo.range": "Range",
