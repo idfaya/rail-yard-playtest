@@ -74,16 +74,16 @@ function bakeSurface(name: string, width: number, height: number, paint: (u: num
 }
 
 export function bakeMasonry(widthM: number, heightM: number): SurfaceMaps {
-  const columns = Math.round(widthM / 0.29);
+  const columns = Math.round(widthM / 0.35);
   // A running bond needs an even number of courses at the vertical wrap.
-  const courses = 2 * Math.round(heightM / 0.204);
+  const courses = 2 * Math.round(heightM / 0.248);
   const brickWidth = widthM / columns;
   const courseHeight = heightM / courses;
   return bakeSurface('masonry', 768, Math.round(768 * heightM / widthM), (u, v, out) => {
     const joints = grain(u, v, 64, 51, 3918) - 0.5;
-    const bed = v * courses + joints * 0.10;
+    const bed = v * courses + joints * 0.075;
     const row = Math.floor(bed);
-    const head = u * columns + (row & 1) * 0.5 + (hash(0, row, 1616) - 0.5) * 0.09 + joints * 0.05;
+    const head = u * columns + (row & 1) * 0.5 + (hash(0, row, 1616) - 0.5) * 0.065 + joints * 0.04;
     const column = Math.floor(head);
     const uIn = head - column, vIn = bed - row;
     const jointM = Math.min(Math.min(uIn, 1 - uIn) * brickWidth, Math.min(vIn, 1 - vIn) * courseHeight);
@@ -93,17 +93,17 @@ export function bakeMasonry(widthM: number, heightM: number): SurfaceMaps {
     const burn = hash((column + columns) % columns, (row + courses) % courses, 8962);
     const wear = grain(u, v, 27, 42, 7638);
     const flake = smooth(0.63, 0.91, wear) * (0.32 + pores * 0.68);
-    const face = smooth(0.0041, 0.011 + flake * 0.004, jointM);
+    const face = smooth(0.0030, 0.0085 + flake * 0.0025, jointM);
     const wash = grain(u, v, 13, 7, 9221) * 0.57 + grain(u, v, 4, 5, 911) * 0.43;
     const dust = (1 - smooth(0.04, 0.46, v * heightM)) * (0.35 + wash * 0.65);
-    const brickTone = 47 * (burn - 0.5) + 17 * (firedGrain - 0.5) + 10 * (pores - 0.5);
+    const brickTone = 27 * (burn - 0.5) + 11 * (firedGrain - 0.5) + 7 * (pores - 0.5);
     const chalk = smooth(0.55, 0.83, wash) * 0.18 + flake * 0.13 + dust * 0.62;
     const mortarTone = 14 * (pores - 0.5) + 15 * (wash - 0.5);
     const cavity = 0.94 + 0.06 * smooth(0.003, 0.042, jointM);
-    out.r = mix(136 + mortarTone, mix(144 + brickTone, 157, chalk), face) * cavity;
-    out.g = mix(122 + mortarTone, mix(66 + brickTone * 0.74, 119, chalk), face) * cavity;
-    out.b = mix(108 + mortarTone, mix(46 + brickTone * 0.58, 96, chalk), face) * cavity;
-    out.height = mix(0.22 + pores * 0.04, 0.60 + firedGrain * 0.13 + pores * 0.06 - flake * 0.08, face);
+    out.r = mix(124 + mortarTone, mix(144 + brickTone, 157, chalk), face) * cavity;
+    out.g = mix(104 + mortarTone, mix(66 + brickTone * 0.74, 119, chalk), face) * cavity;
+    out.b = mix(90 + mortarTone, mix(46 + brickTone * 0.58, 96, chalk), face) * cavity;
+    out.height = mix(0.22 + pores * 0.04, 0.54 + firedGrain * 0.09 + pores * 0.05 - flake * 0.06, face);
     out.roughness = mix(0.97, 0.87 + pores * 0.09, face);
     out.metalness = 0;
   });

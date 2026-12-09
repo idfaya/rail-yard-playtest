@@ -11,6 +11,7 @@ interface BrickInstance { mesh: THREE.InstancedMesh; coping: THREE.InstancedMesh
 const SECTION_M = YARD_BRICK_SECTION_HEIGHT_M;
 const LOW_WALL_M = 1.75;
 const COPING_HEIGHT_M = 0.20;
+const PLINTH_HEIGHT_M = 0.28;
 
 export function createBrickYardBoard(groundAt: (x: number, z: number) => number, setupShadow?: ShadowSetup) {
   const root = new THREE.Group();
@@ -140,8 +141,9 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
       matrix.makeScale(box.w * .42, height, box.d * .42)
         .setPosition(box.x, record.min[1] + height / 2, box.z);
     } else {
-      matrix.makeScale(box.w - 0.06, box.h - COPING_HEIGHT_M, box.d - 0.06)
-        .setPosition(box.x, centerY - COPING_HEIGHT_M / 2, box.z);
+      const baseHeight = !box.support || dropped ? PLINTH_HEIGHT_M : 0;
+      matrix.makeScale(box.w - 0.06, box.h - COPING_HEIGHT_M - baseHeight, box.d - 0.06)
+        .setPosition(box.x, centerY + (baseHeight - COPING_HEIGHT_M) / 2, box.z);
     }
     mesh.setMatrixAt(index, matrix);
     mesh.instanceMatrix.needsUpdate = true;
@@ -152,8 +154,14 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
     coping.instanceMatrix.needsUpdate = true;
     if (foot !== undefined) {
       const standing = !record.dead || (box.upper && !box.upper.record.dead);
+      const baseY = box.y - box.h / 2;
+      if (standing) matrix.makeScale(box.w + 0.018, PLINTH_HEIGHT_M + 0.023, box.d + 0.018);
+      else matrix.makeScale(0, 0, 0);
+      matrix.setPosition(box.x, baseY + (PLINTH_HEIGHT_M - 0.023) / 2, box.z);
+      plinths.setMatrixAt(foot, matrix);
+      plinths.instanceMatrix.needsUpdate = true;
       matrix.makeScale(standing ? box.w + 0.68 : box.w * 0.50, 1, standing ? box.d + 0.68 : box.d * 0.50)
-        .setPosition(box.x, box.y - box.h / 2 - 0.026, box.z);
+        .setPosition(box.x, baseY - 0.026, box.z);
       feet.setMatrixAt(foot, matrix);
       feet.instanceMatrix.needsUpdate = true;
     }
@@ -195,6 +203,11 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
 
   const standingBases = [...stone.filter(box => !box.support), ...lowStone];
   const footIndices = new Map(standingBases.map((box, index) => [box, index]));
+  const plinthMaterial = material({
+    color: 0xbeb8ad, map: cap.map, bumpMap: cap.bumpMap, bumpScale: 0.013,
+    roughnessMap: cap.roughnessMap, flatShading: true,
+  });
+  const plinths = pool('tile-brick-plinth', standingBases, plinthMaterial, capGeometry);
   const contact = bakeMasonryContact();
   const footGeometry = new THREE.PlaneGeometry(1, 1);
   footGeometry.rotateX(-Math.PI / 2);
@@ -218,6 +231,7 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
     coping.computeBoundingSphere();
   }
   feet.computeBoundingSphere();
+  plinths.computeBoundingSphere();
   pool('tile-steel', steel, addSurface(bakeRolledSteel(), .028, true), block);
   pool('tile-steel-bolts', steelBolts, material({ color: 0xa9aeb5, metalness: .68, roughness: .35 }), block);
   pool('tile-headquarters', hq, material({ color: 0x353b3f, metalness: .64, roughness: .39 }), block);

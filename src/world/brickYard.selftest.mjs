@@ -44,6 +44,7 @@ assert.equal(nearUpper.min[1], 4.5);
 assert.notEqual(nearUpper, farUpper, 'a ray enters a different width segment from the other side');
 const coping = board.root.getObjectByName('tile-brick-coping');
 const contact = board.root.getObjectByName('tile-brick-contact');
+const plinth = board.root.getObjectByName('tile-brick-plinth');
 const transform = new Matrix4();
 const nearX = (nearLower.min[0] + nearLower.max[0]) / 2;
 const nearZ = (nearLower.min[2] + nearLower.max[2]) / 2;
@@ -53,6 +54,8 @@ const cellInstances = (mesh) => Array.from({ length: mesh.count }, (_, index) =>
 });
 const capInstances = cellInstances(coping);
 const [footIndex] = cellInstances(contact);
+const [plinthIndex] = cellInstances(plinth);
+assert.equal(cellInstances(plinth).length, 1, 'one ground plinth for stacked wall segments');
 assert.equal(capInstances.length, 2, 'one physical coping per brick section');
 assert.equal(cellInstances(contact).length, 1, 'overlaid segments share one ground-contact shadow');
 const visibleCopingTops = () => capInstances.flatMap(index => {
@@ -66,16 +69,23 @@ const contactWidth = () => {
 };
 assert.deepEqual(visibleCopingTops(), [4.5, 9]);
 const fullContactWidth = contactWidth();
+const plinthHeight = () => {
+  plinth.getMatrixAt(plinthIndex, transform);
+  return transform.elements[5];
+};
+assert.ok(plinthHeight() > 0.25 && plinthHeight() < 0.35);
 assert.equal(board.crush(nearLower, 'ram'), false);
 assert.equal(board.crush(nearLower, 'shell'), true);
 assert.equal(nearUpper.min[1], 0, 'the undamaged upper segment settles into its own lower section');
 assert.equal(nearUpper.max[1], 4.5);
 assert.deepEqual(visibleCopingTops(), [4.5], 'upper coping drops with its section');
 assert.equal(contactWidth(), fullContactWidth, 'the settled wall still contacts the ground');
+assert.ok(plinthHeight() > 0.25, 'a dropped upper wall sits on the ground plinth');
 assert.equal(hitBetween(crossStart, crossEnd, 2.05), nearUpper, 'the settled section still blocks sight');
 assert.equal(hitBetween(crossStart, crossEnd, 7), farUpper, 'high sight opens for that half only');
 assert.equal(board.crush(nearUpper, 'shell'), true);
 assert.deepEqual(visibleCopingTops(), [], 'fallen masonry leaves no standing coping');
+assert.equal(plinthHeight(), 0, 'fully destroyed masonry removes its plinth');
 assert.ok(contactWidth() < fullContactWidth, 'rubble only shades its remaining footprint');
 assert.equal(board.opened(8, 6), false);
 assert.equal(board.crush(farUpper, 'shell'), true, 'the far upper section can also be hit first');
@@ -91,6 +101,7 @@ assert.equal(hitBetween(crossStart, crossEnd, 7), nearUpper, 'rematch returns th
 assert.equal(nearUpper.max[1], 9);
 assert.deepEqual(visibleCopingTops(), [4.5, 9]);
 assert.equal(contactWidth(), fullContactWidth);
+assert.ok(plinthHeight() > 0.25);
 assert.ok(board.obstacles.some(r => r.kind === 'yard-water'));
 assert.ok(!board.colliders.some(r => r.kind === 'yard-water'));
 assert.equal(board.crush(board.colliders.find(r => r.kind === 'yard-steel'), 'shell'), false);
