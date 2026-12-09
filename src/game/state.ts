@@ -2666,6 +2666,7 @@ const yardBaseAim = new THREE.Vector3();
 const yardAimLine = new THREE.Vector3();
 const yardMuzzle = new THREE.Vector3();
 const yardBarrel = new THREE.Vector3();
+const yardThreatLine = new THREE.Vector3();
 
 function aimYardBotsAtBase(game: SoloGameState, world: SoloWorld): void {
   const range = game.ruleset.yardDefense!.baseAimRangeM;
@@ -2674,6 +2675,14 @@ function aimYardBotsAtBase(game: SoloGameState, world: SoloWorld): void {
     if (bot.team !== 'enemy' || !bot.aiCtl || bot.modeActive === false || bot.combat.destroyed || bot.input.fire || !bot.visual) continue;
     if (bot.state.pos.distanceToSquared(yardBaseAim) > range * range) continue;
     bot.visual.gunMuzzleWorld(yardMuzzle);
+    const player = game.player;
+    if (player && !player.combat.destroyed && bot.aiCtl.targetId === player.id) {
+      yardThreatLine.copy(player.state.pos);
+      yardThreatLine.y += player.spec.dims.heightM * .5;
+      yardThreatLine.sub(yardMuzzle);
+      const threatDistance = yardThreatLine.length();
+      if (threatDistance > 0 && !world.raycast(yardMuzzle, yardThreatLine.multiplyScalar(1 / threatDistance), threatDistance)) continue;
+    }
     yardAimLine.copy(yardBaseAim).sub(yardMuzzle);
     const distance = yardAimLine.length();
     yardAimLine.normalize();

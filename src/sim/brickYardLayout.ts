@@ -9,9 +9,9 @@ export const YARD_ROWS = [
   'B.BB.B.BSBS.B',
   '..F.......F.B',
   'BB...B....BBS',
-  'BBBB.......BB',
+  'BBBB..P....BB',
   'BBSB.RRRFBSBB',
-  'BBB.PRHR.....',
+  'BBB..RHR.....',
 ] as const;
 
 export const YARD_CELL_M = 18;
@@ -54,7 +54,7 @@ export function yardTilePassable(tile: string | undefined): boolean {
 }
 
 export const YARD_DEPLOYMENT = {
-  alpha: [{ ...yardTileCenter(4, 12), yaw: 0 }],
+  alpha: [{ ...yardTileCenter(6, 10), yaw: 0 }],
   bravo: [1, 6, 11].map(col => ({ ...yardTileCenter(col, 0), yaw: Math.PI })),
 } as const;
 

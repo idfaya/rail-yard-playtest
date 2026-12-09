@@ -29,8 +29,8 @@ export function createVehicleStatusReader() {
   const add = (entry: VehicleStatus, priority: number, tone: VehicleStatus['tone'], progress: number | null = null) => {
     entry.priority=priority;entry.tone=tone;entry.progress=progress;active.push(entry);
   };
-  const progress = (value: number, combat: CombatState) => combat.modeModuleOnlyDamage || combat.moduleRepairProgressKnown===false || !Number.isFinite(value)
-    ? null : Math.round(Math.max(0,Math.min(1,value/REPAIR_S))*100);
+  const progress = (value: number, combat: CombatState) => (combat.modeModuleOnlyDamage && combat.modeFieldRepairS == null) || combat.moduleRepairProgressKnown===false || !Number.isFinite(value)
+    ? null : Math.round(Math.max(0,Math.min(1,value/(combat.modeFieldRepairS ?? REPAIR_S)))*100);
   function addTracks(combat: CombatState) {
     const left=combat.modules.trackL,right=combat.modules.trackR;
     if (left?.state==='red'||right?.state==='red') {

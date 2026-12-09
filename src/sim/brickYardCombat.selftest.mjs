@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { createMatchModeController } from './matchModes.ts';
 import { applyRulesetToCombat, brickYardRuleset, rulesetUnlimitedFor } from './matchRuleset.ts';
-import { createCombatState, resolveShellHit, startPostShotReload } from './damage.ts';
+import { createCombatState, resolveShellHit, startPostShotReload, tickModuleRepairs } from './damage.ts';
 import { consumeAmmunition } from './ammunition.ts';
 import { createShell } from './ballistics.ts';
 import { capturePenetrationPreview } from '../game/penetrationPreview.ts';
@@ -33,8 +33,8 @@ const { player, enemies, mode } = battle();
 const status = mode.state.horde;
 assert.equal(status.total, 20);
 assert.equal(status.remaining, 20);
-assert.equal(status.alive, 3);
-assert.equal(status.queued, 17);
+assert.equal(status.alive, 2);
+assert.equal(status.queued, 18);
 assert.equal(status.yardLives, 3);
 assert.equal(mode.yardShielded(player.id, yard.spawnShieldS - .01), true);
 assert.equal(mode.yardShielded(player.id, yard.spawnShieldS), false);
@@ -42,7 +42,7 @@ assert.equal(mode.yardShielded(player.id, yard.spawnShieldS), false);
 let kills = 0;
 let time = 4;
 const spawned = new Set();
-for (; kills < 20 && time < 120; time += 2) {
+for (; kills < 20 && time < 160; time += 5) {
   for (const enemy of enemies.filter(e => e.modeActive && !e.combat.destroyed)) {
     spawned.add(enemy.modeSpeedMultiplier);
     enemy.combat.hp = 0;
@@ -51,7 +51,7 @@ for (; kills < 20 && time < 120; time += 2) {
   }
   const result = mode.step(1 / 60, time);
   assert.equal(status.remaining, 20 - kills);
-  assert.ok(status.alive <= 4);
+  assert.ok(status.alive <= 3);
   if (result) assert.equal(result.result, 'alpha');
 }
 assert.equal(kills, 20);
@@ -111,6 +111,10 @@ assert.equal(emptyPenetration.combat.hp, spec.hp);
 const tracked = makeTarget();
 assert.equal(impact(tracked, 35, 'trackL').destroyed, false);
 assert.equal(tracked.combat.modules.trackL.state, 'red');
+assert.equal(tracked.combat.hp, spec.hp);
+assert.deepEqual(tickModuleRepairs(tracked.combat, yard.fieldRepairS - 1), []);
+assert.deepEqual(tickModuleRepairs(tracked.combat, 1), ['trackL']);
+assert.equal(tracked.combat.modules.trackL.state, 'yellow');
 assert.equal(tracked.combat.hp, spec.hp);
 
 const rack = makeTarget();

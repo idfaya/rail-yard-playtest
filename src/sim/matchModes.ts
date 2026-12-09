@@ -1061,7 +1061,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     hordeSpecial = hordeWaveSpecial(hordeRules, wave);
     runnerWave = hordeSpecial === 'runner';
     const total = hordeWaveTotal(hordeRules, wave, hordeHumans);
-    const opening = Math.min(yard ? YARD_DEPLOYMENT.bravo.length : hordeAliveCap, total);
+    const opening = Math.min(hordeAliveCap, yard?.openingEnemies ?? total, total);
     // the zombies' fodder hull (the revive's stamp multiplies by the humans' hpScale, so this divides it back out)
     hordeHealthScale = hordeWaveHealthScale(ruleset, hordeRules, wave);
     // the fallen allies stand up first, so every arrival is placed clear of each living alpha hull (round 2: allies

@@ -412,7 +412,9 @@ export function createMatchPlacement(options: PlacementOptions): MatchPlacement 
   const axisLength = detMath.hypot(axisX, axisZ) || 1;
   const ux = axisX / axisLength, uz = axisZ / axisLength;
   const originalMiddle = { x: (anchors.alpha.x + anchors.bravo.x) * .5, z: (anchors.alpha.z + anchors.bravo.z) * .5 };
-  const access = mode === 'standard' ? null : options.objectiveAccess ?? createObjectiveAccess(options, anchors);
+  // Authored tile boards provide their own routes; generic map floods can reject an open lane.
+  const access = mode === 'standard' || options.authoredSlots ? null
+    : options.objectiveAccess ?? createObjectiveAccess(options, anchors);
 
   /** The heading the last accepted spawn footprint faces (spawnFacing), read by `find` right after `acceptable`. */
   let acceptedFacing = 0;

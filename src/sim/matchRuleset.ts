@@ -1115,6 +1115,8 @@ export interface MatchRuleset {
   readonly horde: HordeRules | null;
   readonly yardDefense?: {
     lives: number;
+    openingEnemies: number;
+    fieldRepairS: number;
     spawnShieldS: number;
     playableHalfExtentM: number;
     breachRadiusM: number;
@@ -1723,13 +1725,13 @@ export function brickYardRuleset(): MatchRuleset {
     moduleOnlyDamage: true,
     destruction: DESTRUCTION_OFF,
     yardDefense: Object.freeze({
-      lives: 3, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
-      baseAimRangeM: 54, directAmmoRackDetonation: true, enemies: yardEnemies,
+      lives: 3, openingEnemies: 2, fieldRepairS: 12, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
+      baseAimRangeM: 42, directAmmoRackDetonation: true, enemies: yardEnemies,
     }),
     horde: Object.freeze({
-      ...horde, waveSize: yardEnemies.length, waveStep: 0, waveCurve: 0, maxAlive: 4,
-      trickleS: 2, recycleAfterS: 1, strandedS: 0, spawnMinHumanM: 14, spawnOutOfSight: false,
-      hostileHpScale: 1, hpPerWave: 0, speedPerWave: 0,
+      ...horde, waveSize: yardEnemies.length, waveStep: 0, waveCurve: 0, maxAlive: 3,
+      trickleS: 5, recycleAfterS: 1, strandedS: 0, spawnMinHumanM: 14, spawnOutOfSight: false,
+      hostileHpScale: 1, hpPerWave: 0, speedPerWave: 0, hostileReloadScale: 1.3,
     }),
     bots: BASE_RULESETS.endless_horde.bots,
   };
@@ -2081,6 +2083,7 @@ interface RulesetCombatState {
   modeCriticalDamage?: boolean;
   modeModuleOnlyDamage?: boolean;
   modeDirectAmmoRackDetonation?: boolean;
+  modeFieldRepairS?: number;
 }
 
 interface RulesetShellSpec { readonly type?: string }
@@ -2107,6 +2110,7 @@ export function applyRulesetToCombat(
   combat.modeCriticalDamage = ruleset.criticalDamage;
   combat.modeModuleOnlyDamage = !!ruleset.moduleOnlyDamage;
   if (ruleset.yardDefense?.directAmmoRackDetonation) combat.modeDirectAmmoRackDetonation = true;
+  if (ruleset.yardDefense) combat.modeFieldRepairS = ruleset.yardDefense.fieldRepairS;
   if (ruleset.reloadScale !== 1) {
     const mults = combat.equipMults || (combat.equipMults = {});
     const current = mults.reload;

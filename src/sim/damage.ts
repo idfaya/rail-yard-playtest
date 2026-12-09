@@ -167,6 +167,7 @@ export interface CombatState {
   /** Realistic battles resolve destruction through crew and modules, never hull attrition. */
   modeModuleOnlyDamage?: boolean;
   modeDirectAmmoRackDetonation?: boolean;
+  modeFieldRepairS?: number;
 }
 
 const MODULE_STATE_RANK: Readonly<Record<ModuleStateName, number>> = Object.freeze({
@@ -2214,7 +2215,8 @@ export function tickModuleRepairs(
   repaired: string[] = [],
 ): string[] {
   repaired.length = 0;
-  if (!combat || combat.destroyed || !combat.modules || combat.modeModuleOnlyDamage) return repaired;
+  if (!combat || combat.destroyed || !combat.modules || (combat.modeModuleOnlyDamage && combat.modeFieldRepairS == null)) return repaired;
+  const repairS = combat.modeFieldRepairS ?? REPAIR_S;
   const rate = equipMult(combat, 'repair');
   for (const name in combat.modules) {
     if (!Object.prototype.hasOwnProperty.call(combat.modules, name)) continue;
@@ -2222,7 +2224,7 @@ export function tickModuleRepairs(
     if (!m) continue;
     if (m.state !== 'red') continue;
     m.repairT += dt * rate;
-    if (m.repairT >= REPAIR_S) {
+    if (m.repairT >= repairS) {
       m.hp = m.maxHp * 0.5;
       // Route the flip through the shared state machine (hp 50% ⇒ yellow;
       // leaving red also clears repairT).

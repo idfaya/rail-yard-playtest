@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Matrix4, Vector3 } from 'three';
 import { YARD_BOARD_HALF_M, YARD_BRICK_SECTION_HEIGHT_M, YARD_CELL_M, YARD_DEPLOYMENT, YARD_HQ, YARD_ROWS, planYardRoute, yardCellAt, yardTileCenter } from '../sim/brickYardLayout.ts';
+import { createMatchPlacement, matchPlacementAnchors } from '../sim/matchPlacement.ts';
 import { BRICK_YARD_HALF_EXTENT_M, brickYardRuleset } from '../sim/matchRuleset.ts';
 import { createBrickYardBoard } from './brickYardBoard.ts';
 import { createObstacleGrid, hullYieldingRecord, nearestColliderHitAlongRay, shellPassesThroughCollisionRecord } from './collision.ts';
@@ -22,7 +23,7 @@ function hitBetween(a, b, height = 2.05) {
 // The opening chase points through the near intersection with a shoulder offset.
 const opening = { x: YARD_DEPLOYMENT.alpha[0].x - 2, z: YARD_DEPLOYMENT.alpha[0].z };
 assert.equal(hitBetween(opening, { x: opening.x, z: -YARD_CELL_M * 0.75 }), null);
-assert.equal(hitBetween(opening, { x: opening.x, z: YARD_CELL_M * 0.1 })?.kind, 'wallstone', 'far cover still stops the opening sightline');
+assert.equal(hitBetween(opening, { x: opening.x, z: YARD_CELL_M * 1.4 })?.kind, 'wallstone', 'far cover still stops the opening sightline');
 const wall = hitBetween(YARD_DEPLOYMENT.alpha[0], YARD_DEPLOYMENT.bravo[1]);
 assert.equal(wall?.kind, 'wallstone', 'a standing brick block occludes the first view toward the enemy');
 assert.equal(wall.max[1], 4.5, 'the lower wall section is 4.5 metres high');
@@ -119,6 +120,18 @@ assert.ok(!board.colliders.some(r => r.kind === 'yard-water'));
 assert.equal(board.crush(board.colliders.find(r => r.kind === 'yard-steel'), 'shell'), false);
 assert.ok(board.obstacles.some(r => r.kind === 'yard-hq'));
 assert.ok(board.concealers.length > 0);
+assert.deepEqual(yardCellAt(YARD_DEPLOYMENT.alpha[0].x, YARD_DEPLOYMENT.alpha[0].z), [6, 10]);
+assert.ok(planYardRoute(YARD_DEPLOYMENT.alpha[0], YARD_DEPLOYMENT.bravo[1], board.opened).length > 0);
+const placement = createMatchPlacement({
+  heightField: { size: 512, getHeightAt: () => 0 },
+  obstacles: board.obstacles,
+  queryObstacles: createObstacleGrid(board.obstacles),
+  anchors: matchPlacementAnchors({ player: YARD_DEPLOYMENT.alpha[0], enemies: YARD_DEPLOYMENT.bravo }),
+  mode: 'endless_horde', playableHalfExtentM: YARD_BOARD_HALF_M, authoredSlots: YARD_DEPLOYMENT,
+});
+const guard = placement.deploymentSlot('alpha', 0);
+assert.deepEqual(placement.spawn(guard, 'guard', 4), guard);
+assert.deepEqual(placement.respawn(guard, 'guard', []), guard);
 for (const start of YARD_DEPLOYMENT.bravo) {
   const route = planYardRoute(start, YARD_HQ, board.opened);
   assert.ok(route.length > 9, 'each entrance has a connected route through the maze');
