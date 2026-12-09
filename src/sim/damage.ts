@@ -166,6 +166,7 @@ export interface CombatState {
   modeCriticalDamage?: boolean;
   /** Realistic battles resolve destruction through crew and modules, never hull attrition. */
   modeModuleOnlyDamage?: boolean;
+  modeDirectAmmoRackDetonation?: boolean;
 }
 
 const MODULE_STATE_RANK: Readonly<Record<ModuleStateName, number>> = Object.freeze({
@@ -678,6 +679,7 @@ function rollModuleDamage(
   ctx: ResolutionContext,
   moduleName: ModuleId,
   weaponHousing = false,
+  directPenetration = false,
 ): { fireStarted: boolean; ammoRacked: boolean } {
   const res = { fireStarted: false, ammoRacked: false };
   // A salvo rack can have dozens of intersected tubes, walls and ready-round
@@ -693,8 +695,10 @@ function rollModuleDamage(
   const chance = ctx.combat.modeModuleOnlyDamage ? 1 : (weaponHousing ? Math.max(.85, MODULE_DEFS[moduleName].damageChance) : MODULE_DEFS[moduleName].damageChance) * ctx.chanceScale;
   if (damageRoll >= Math.min(1, chance) || m.hp <= 0) return res;
 
-  const moduleDmg =
+  const rolledDamage =
     rollUniform(ctx.rng, ctx.shellSpec.moduleDmg ?? ctx.shellSpec.caliberMm) * ctx.dmgScale * (ctx.combat.modeModuleOnlyDamage ? 2.5 : 1);
+  const directRack = ctx.combat.modeDirectAmmoRackDetonation && directPenetration && moduleName === 'ammoRack';
+  const moduleDmg = directRack ? Math.max(m.hp, rolledDamage) : rolledDamage;
   m.hp = Math.max(0, m.hp - moduleDmg);
   const newState = refreshModuleState(m);
   // dmg is ADDITIVE (killcam_shotinfo r2): the killcam renders the value the
@@ -1031,7 +1035,7 @@ function processModuleTraceHit(
   const external = hit.external === true || hit.module === 'gun';
   if (external || resolution.hullPen) {
     const weapon = hit.module === 'roofGun' || resolution.target.spec.armor?.externalWeapons?.some(part => part.module === hit.module);
-    mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, weapon));
+    mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, weapon, resolution.hullPen && !external));
   } else {
     resolution.straddlers.push(hit);
   }
@@ -1143,7 +1147,7 @@ function flushStraddlers(resolution: LiveShellResolution, plateT: number): void 
   for (const hit of resolution.straddlers) {
     if (!((hit.tExit ?? -Infinity) > plateT)) continue;
     if (hit.kind === 'crew') rollCrewHit(resolution, hit.crew, false);
-    else mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module));
+    else mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, false, true));
   }
 }
 
@@ -1230,7 +1234,7 @@ function applySeamInternalDamage(
   combat.hp -= event.damage;
   for (const hit of resolution.hits) {
     if (hit.kind === 'module' && isInternalSeamHit(hit)) {
-      mergeModuleOutcome(event, rollModuleDamage(resolution, hit.module));
+      mergeModuleOutcome(event, rollModuleDamage(resolution, hit.module, false, true));
       continue;
     }
     // Other module hits have no crew key and are the same no-op in rollCrewHit.
@@ -1407,28 +1411,6 @@ export function resolvePlateStrike(shell: DamageShell, hit: PlateHit, targetId: 
   event.kind = pen >= effMm ? (behavior.kindClass === 'HE' ? 'he_pen' : 'pen') : 'nonpen';
   stampImpact(event, hit, effMm, pen);
   shell.dead = true;
-  return event;
-}
-
-/** A yard round stops on the first contact and removes one hit from a live, unshielded tank. */
-export function resolveYardShellHit(
-  shell: DamageShell,
-  target: DamageTarget,
-  hit: ArmorHit,
-  vulnerable: boolean,
-): HitEvent {
-  const event = baseEvent(shell, target.id);
-  shell.dead = true;
-  event.pos = [hit.point.x, hit.point.y, hit.point.z];
-  if (hit.kind === 'plate') stampImpact(event, hit, 0, 0);
-  if (vulnerable && !target.combat.destroyed) {
-    event.kind = 'pen';
-    event.damage = event.hpRemoved = 1;
-    target.combat.hp = Math.max(0, target.combat.hp - 1);
-    target.combat.destroyed = target.combat.hp === 0;
-    event.destroyed = target.combat.destroyed;
-  }
-  event.targetHpAfter = target.combat.hp;
   return event;
 }
 
@@ -1820,7 +1802,7 @@ function applyHePenetration(
     if (spanEnd <= plateHit.t) continue;
     if (hit.t > plateHit.t && hit.point.distanceTo(plateHit.point) > limitM) break;
     if (hit.kind === 'module') {
-      mergeModuleOutcome(event, rollModuleDamage(ctx, hit.module));
+      mergeModuleOutcome(event, rollModuleDamage(ctx, hit.module, false, !hit.external));
       continue;
     }
     // The only remaining hit variant is a plate, whose absent crew key is an identical no-op in rollCrewHit.

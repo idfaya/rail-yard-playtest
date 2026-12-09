@@ -1118,10 +1118,8 @@ export interface MatchRuleset {
     spawnShieldS: number;
     playableHalfExtentM: number;
     breachRadiusM: number;
-    playerShotMps: number;
-    playerShotDelayS: number;
-    projectileClearanceM: number;
     baseAimRangeM: number;
+    directAmmoRackDetonation: boolean;
     enemies: readonly YardEnemyProfile[];
   };
   /** Enemy country id under MONO-NATION (null = AUTO, or the operation decides); RANDOM ignores it. */
@@ -1694,22 +1692,20 @@ export function rulesetBattlefield(mode: GameModeId): string | null {
 }
 
 export interface YardEnemyProfile {
-  readonly hits: number;
   readonly speed: number;
-  readonly shotMps: number;
-  readonly shotDelayS: number;
+  readonly reloadScale: number;
 }
 
-const yardScout = Object.freeze({ hits: 1, speed: .78, shotMps: 114, shotDelayS: 1.25 });
-const yardRunner = Object.freeze({ hits: 1, speed: 1.45, shotMps: 114, shotDelayS: 1.1 });
-const yardGunner = Object.freeze({ hits: 1, speed: .88, shotMps: 192, shotDelayS: .85 });
-const yardHeavy = Object.freeze({ hits: 4, speed: .78, shotMps: 114, shotDelayS: 1.35 });
+const yardScout = Object.freeze({ speed: .78, reloadScale: 1 });
+const yardRunner = Object.freeze({ speed: 1.45, reloadScale: 1 });
+const yardGunner = Object.freeze({ speed: .88, reloadScale: .8 });
+const yardGuard = Object.freeze({ speed: .70, reloadScale: 1.12 });
 // One original encounter for the yard. Pool seats rotate through this deck as tanks arrive.
 const yardEnemies = Object.freeze([
   yardScout, yardScout, yardRunner, yardScout, yardGunner,
-  yardScout, yardRunner, yardScout, yardHeavy, yardGunner,
-  yardScout, yardRunner, yardGunner, yardScout, yardHeavy,
-  yardRunner, yardScout, yardGunner, yardHeavy, yardRunner,
+  yardScout, yardRunner, yardScout, yardGuard, yardGunner,
+  yardScout, yardRunner, yardGunner, yardScout, yardGuard,
+  yardRunner, yardScout, yardGunner, yardGuard, yardRunner,
 ]);
 
 export function brickYardRuleset(): MatchRuleset {
@@ -1722,15 +1718,13 @@ export function brickYardRuleset(): MatchRuleset {
     enemies: 4,
     timeLimitS: null,
     respawnS: 1.2,
-    ammo: 'unlimited',
     equipmentSlots: 0,
     consumables: false,
-    criticalDamage: false,
+    moduleOnlyDamage: true,
     destruction: DESTRUCTION_OFF,
     yardDefense: Object.freeze({
       lives: 3, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
-      playerShotMps: 156, playerShotDelayS: .16, projectileClearanceM: 1,
-      baseAimRangeM: 54, enemies: yardEnemies,
+      baseAimRangeM: 54, directAmmoRackDetonation: true, enemies: yardEnemies,
     }),
     horde: Object.freeze({
       ...horde, waveSize: yardEnemies.length, waveStep: 0, waveCurve: 0, maxAlive: 4,
@@ -2086,6 +2080,7 @@ interface RulesetCombatState {
   /** False keeps modules, crew and fires intact (damage.ts rollModuleDamage / rollCrewHit). */
   modeCriticalDamage?: boolean;
   modeModuleOnlyDamage?: boolean;
+  modeDirectAmmoRackDetonation?: boolean;
 }
 
 interface RulesetShellSpec { readonly type?: string }
@@ -2108,14 +2103,10 @@ export function applyRulesetToCombat(
     combat.maxHp = Math.max(1, Math.round(combat.maxHp * scale));
     combat.hp = combat.maxHp;
   }
-  if (ruleset.yardDefense) {
-    combat.hp = combat.maxHp = 1;
-    combat.ammo.fill(0, 1);
-    combat.ammoCapacity.fill(0, 1);
-  }
   combat.modeDamageTakenScale = ruleset.damageScale;
   combat.modeCriticalDamage = ruleset.criticalDamage;
   combat.modeModuleOnlyDamage = !!ruleset.moduleOnlyDamage;
+  if (ruleset.yardDefense?.directAmmoRackDetonation) combat.modeDirectAmmoRackDetonation = true;
   if (ruleset.reloadScale !== 1) {
     const mults = combat.equipMults || (combat.equipMults = {});
     const current = mults.reload;

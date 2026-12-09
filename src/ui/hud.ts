@@ -8941,7 +8941,8 @@ export function initHud(bus: EventBus): HudRuntime {
       setText(specialKey,frame.auxiliaryKeyLabels.specialAction ?? 'E');
       setText(droneKey,frame.auxiliaryKeyLabels.drone ?? 'V');
     }
-    root.classList.toggle('realistic-mode', frame.matchModeState?.id === 'realistic');
+    root.classList.toggle('realistic-mode', frame.matchModeState?.id === 'realistic'
+      || frame.matchModeState?.horde?.yardLives != null);
     updateRangeCard(frame);
     updateSpecialAction(frame.player || playerRef, frame.aim);
     const flier = frame.player || playerRef;

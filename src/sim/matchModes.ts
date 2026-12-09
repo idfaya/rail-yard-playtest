@@ -18,7 +18,7 @@ import { YARD_DEPLOYMENT } from './brickYardLayout.ts';
 import { ASSAULT_LINE_FRACTIONS } from './assaultLines.ts';
 import { MATCH_MODE_ARENA_HALF_EXTENT_M as WORLD_MARGIN_M } from './matchObjectiveLayouts.ts';
 import {
-  BRICK_YARD_BASE, FLAG_CARRIER_SPEED_SCALE, HUNT_RULES, RULESET_SCORE_TARGETS, matchRulesetFor, type MatchRuleset, type YardEnemyProfile,
+  BRICK_YARD_BASE, FLAG_CARRIER_SPEED_SCALE, HUNT_RULES, RULESET_SCORE_TARGETS, matchRulesetFor, type MatchRuleset,
   assaultWaveHealthScale, cacheHealChance, hordeMaxAlive, hordeWaveHealthScale, hordeWaveSpecial, hordeWaveSpeedScale,
   hordeTrickleS, hordeWaveTotal, MARS_DEFAULT_RULES, GUN_GAME_WEAPONS, rulesetSeatHullScale, type ArrivalRules, type RulesetPhysics,
 } from './matchRuleset.ts';
@@ -101,7 +101,6 @@ export interface MatchModeEntity {
   input?: {aimPoint?:Vec3Like};
   aerial?: AerialView;
   modeActive?: boolean;
-  yardEnemy?: YardEnemyProfile;
   modeSpeedMultiplier?: number;
   /** The destination both builders' mode route push last sent this bot; a revive clears it (the next push lands). */
   _modeTargetX?: number;
@@ -1023,8 +1022,10 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
           respawnAt.delete(entity.id);
           return false;
         }
-        entity.yardEnemy = profile;
-        entity.combat.hp = entity.combat.maxHp = profile.hits;
+        if (profile.reloadScale !== 1) {
+          const multipliers = entity.combat.equipMults ??= {};
+          multipliers.reload = (multipliers.reload ?? 1) * profile.reloadScale;
+        }
         stampPhysics(entity, baseSpeed * profile.speed);
         yardArrivals++;
         yardPortal = (index + 1) % ports.length;

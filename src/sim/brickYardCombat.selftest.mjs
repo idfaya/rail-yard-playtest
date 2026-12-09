@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { createMatchModeController } from './matchModes.ts';
-import { brickYardRuleset } from './matchRuleset.ts';
-import { resolveYardShellHit } from './damage.ts';
+import { applyRulesetToCombat, brickYardRuleset, rulesetUnlimitedFor } from './matchRuleset.ts';
+import { createCombatState, resolveShellHit, startPostShotReload } from './damage.ts';
+import { consumeAmmunition } from './ammunition.ts';
+import { createShell } from './ballistics.ts';
 
 const ruleset = brickYardRuleset();
 const { yardDefense: yard } = ruleset;
@@ -19,8 +21,7 @@ function battle() {
     mode: ruleset.mode, ruleset, entities: [player, ...enemies],
     revive(entity, spawn) {
       entity.state.pos.set(spawn.x, 0, spawn.z);
-      entity.combat.destroyed = false;
-      entity.combat.hp = entity.combat.maxHp = 1;
+      entity.combat = { hp: 1000, maxHp: 1000, destroyed: false, ammo: [1], ammoCapacity: [1] };
     },
   });
   return { player, enemies, mode };
@@ -41,7 +42,7 @@ let time = 4;
 const spawned = new Set();
 for (; kills < 20 && time < 120; time += 2) {
   for (const enemy of enemies.filter(e => e.modeActive && !e.combat.destroyed)) {
-    spawned.add(enemy.combat.maxHp);
+    spawned.add(enemy.modeSpeedMultiplier);
     enemy.combat.hp = 0;
     enemy.combat.destroyed = true;
     kills++;
@@ -52,7 +53,7 @@ for (; kills < 20 && time < 120; time += 2) {
   if (result) assert.equal(result.result, 'alpha');
 }
 assert.equal(kills, 20);
-assert.deepEqual([...spawned].sort(), [1, 4]);
+assert.deepEqual([...spawned].sort((a, b) => a - b), [.70, .78, .88, 1.45]);
 assert.equal(mode.step(1 / 60, time).result, 'alpha');
 
 const defense = battle();
@@ -76,25 +77,51 @@ const hq = battle();
 hq.mode.recordYardImpact();
 assert.equal(hq.mode.step(1 / 60, 4).result, 'bravo');
 
-function impact(target, vulnerable) {
-  const hit = { kind: 'plate', point: new Vector3(), normal: new Vector3(1, 0, 0), impactAngleDeg: 85 };
-  const shell = {
-    id: 0, shooterId: 'attacker', spec: { type: 'AP', velocityMps: 156 },
-    pos: new Vector3(), distM: 10, dead: false,
-  };
-  const event = resolveYardShellHit(shell, target, hit, vulnerable);
-  assert.equal(shell.dead, true);
-  assert.deepEqual(event.modulesHit, []);
-  return event;
+
+const round = { type: 'AP', name: 'Test round', caliberMm: 100, velocityMps: 900,
+  pen100Mm: 200, pen1000Mm: 200, dmg: 450, moduleDmg: 300, count: 2 };
+const spec = { hp: 1200, gun: { reloadS: 7, shells: [round] }, armor: { turretPivot: [0, 0, 0] } };
+const makeTarget = () => {
+  const combat = createCombatState(spec);
+  applyRulesetToCombat(combat, spec.gun.shells, ruleset);
+  const state = { pos: new Vector3(), yaw: 0, visualPitch: 0, visualRoll: 0, turretYaw: 0, gunPitch: 0 };
+  return { id: 'target', combat, spec, state };
+};
+function impact(target, thicknessMm, module, moduleDmg = round.moduleDmg) {
+  const shot = createShell({ ...round, moduleDmg }, 'player', true, new Vector3(0, 1, -5), new Vector3(0, 0, 1), 1);
+  shot.pos.set(0, 1, 1);
+  const plate = { kind: 'main', name: 'test_plate', physicalMm: thicknessMm, keMm: thicknessMm, ceMm: thicknessMm };
+  const hits = [{ kind: 'plate', point: new Vector3(0, 1, -1), normal: new Vector3(0, 0, -1), impactAngleDeg: 0, t: 2 / 3, plate }];
+  if (module) hits.push({ kind: 'module', point: new Vector3(0, 1, -.5), t: .75, module });
+  return resolveShellHit(shot, target, hits, () => .5);
 }
 
-const heavy = { id: 'heavy', combat: { hp: 4, maxHp: 4, destroyed: false } };
-assert.equal(impact(heavy, false).damage, 0);
-for (let hits = 1; hits <= 4; hits++) {
-  const event = impact(heavy, true);
-  assert.equal(event.damage, 1);
-  assert.equal(event.targetHpAfter, 4 - hits);
-  assert.equal(event.destroyed, hits === 4);
-}
-assert.equal(impact(heavy, true).damage, 0);
-console.log('brickYardCombat.selftest: finite 20-tank queue, three lives, spawn shield, single-hit HQ and four-hit heavy');
+const protectedRack = makeTarget();
+assert.equal(impact(protectedRack, 350, 'ammoRack').kind, 'nonpen');
+assert.equal(protectedRack.combat.modules.ammoRack.state, 'ok');
+assert.equal(protectedRack.combat.destroyed, false);
+
+const emptyPenetration = makeTarget();
+assert.equal(impact(emptyPenetration, 35).kind, 'pen');
+assert.equal(emptyPenetration.combat.hp, spec.hp);
+
+const tracked = makeTarget();
+assert.equal(impact(tracked, 35, 'trackL').destroyed, false);
+assert.equal(tracked.combat.modules.trackL.state, 'red');
+assert.equal(tracked.combat.hp, spec.hp);
+
+const rack = makeTarget();
+const lethal = impact(rack, 35, 'ammoRack', 25);
+assert.equal(lethal.ammoRacked, true);
+assert.equal(lethal.destroyed, true);
+assert.equal(rack.combat.hp, 0);
+
+const ammunition = makeTarget();
+assert.equal(rulesetUnlimitedFor(ruleset, ammunition), false);
+assert.equal(ammunition.combat.ammo[0], 2);
+assert.equal(consumeAmmunition(ammunition.combat, 0), true);
+startPostShotReload(ammunition.combat, spec);
+assert.equal(ammunition.combat.reload.t, spec.gun.reloadS);
+assert.equal(consumeAmmunition(ammunition.combat, 0), true);
+assert.equal(consumeAmmunition(ammunition.combat, 0), false);
+console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor and modules, finite ammo and regular reload');
