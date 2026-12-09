@@ -158,6 +158,7 @@ interface BattleEndedEvent {
   readonly alliesLost?: number;
   /** battle endings (2026-09-25): the Horde wave the last stand fell on */
   readonly hordeWave?: number | null;
+  readonly yardOutcome?: EndScreenSummary['yardOutcome'];
   /** Jev commander (2026-09-25): who commanded each side's bots */
   readonly brains?: { readonly enemy?: string; readonly allies?: string } | null;
   /** A watched battle (watch-mode-243): no human side, the report is the battle's. */
@@ -276,6 +277,7 @@ interface EndInfo {
   readonly reason: string | null;
   readonly campaign: CampaignDebrief | null;
   readonly hordeWave: number | null;
+  readonly yardOutcome: EndScreenSummary['yardOutcome'];
   readonly brains: { readonly enemy: string; readonly allies: string } | null;
   readonly watch: boolean;
   readonly score: { readonly alpha: number; readonly bravo: number } | null;
@@ -1668,6 +1670,7 @@ export function createShotInfo(bus: EventBus): ShotInfoRuntime {
   }
 
   function summaryMapName(): string | null {
+    if (endInfo?.yardOutcome) return t('endScreen.yard.map');
     const mapId = endInfo?.map || null;
     if (!mapId) return null;
     // The battlefield's name in the active locale (map.<id>, BUI-F8); a removed map keeps its config name or raw id.
@@ -1751,6 +1754,7 @@ export function createShotInfo(bus: EventBus): ShotInfoRuntime {
       campaign: endInfo?.campaign ?? null,
       finalBlow: summaryFinalBlow(watched),
       hordeWave: endInfo?.hordeWave ?? null,
+      yardOutcome: endInfo?.yardOutcome ?? null,
       brains: endInfo?.brains ?? null,
       awards: getLastBattleAwards(),
       beats: watched ? beatLog.battleList() : beatLog.list(),
@@ -2048,6 +2052,7 @@ export function createShotInfo(bus: EventBus): ShotInfoRuntime {
     // enrichment (docs/SYSTEMS.md) — the header simply omits what is absent
     endInfo = p ? {
       timeS: p.timeS, map: p.map || p.mapId || null, mapId: p.mapId || p.map || null, reason: p.reason || null, campaign: campaignDebrief(p),
+      yardOutcome: p.yardOutcome ?? null,
       hordeWave: typeof p.hordeWave === 'number' && Number.isFinite(p.hordeWave) ? p.hordeWave : null,
       brains: p.brains && typeof p.brains === 'object'
         ? { enemy: String(p.brains.enemy || 'classic'), allies: String(p.brains.allies || 'classic') } : null,

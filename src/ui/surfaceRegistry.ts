@@ -101,6 +101,7 @@ export const SURFACE_REGISTRY = Object.freeze({
   objective: {
     places: [
       { screen: 'battle', owner: HUD, surface: '.cot-mode-status .mv' },
+      { screen: 'end', owner: END, surface: '.es-yard-outcome', states: ['brick-yard'] },
     ],
   },
   // The Frontline's hostiles still standing: a part of its objective, which on the two smallest touch windows (320x568,

@@ -235,6 +235,7 @@ export interface MatchModePresentationState {
   horde: {
     wave: number;
     yardLives?: number;
+    yardBaseLost?: boolean;
     alive: number;
     /** The wave's total (every hostile it brings, the queued ones included). */
     total: number;
@@ -481,7 +482,6 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
   // the wave law: the Horde's own, and Frontline's wave pressure reads the Horde's speed ramp
   const hordeRules = ruleset.horde ?? matchRulesetFor('endless_horde').horde!;
   const yard = ruleset.yardDefense;
-  let yardPostHit = false;
   let yardLives = yard?.lives ?? 0;
   let yardShieldUntil = yard?.spawnShieldS ?? 0;
   let yardArrivals = 0;
@@ -1895,7 +1895,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     const humansAlive = teams.alpha.some((entity) => entity.modeActive !== false &&
       !entity.combat.destroyed && !entity.bot);
     if (yard) {
-      if (yardPostHit || yardLives <= 0) return finish('bravo', 'horde_overrun');
+      if (state.horde?.yardBaseLost || yardLives <= 0) return finish('bravo', 'horde_overrun');
       if (yardZone) yardZone.contested = hordeEnemies.some(enemy => enemy.modeActive !== false && !enemy.combat.destroyed
         && squaredDistance(enemy, BRICK_YARD_BASE.x, BRICK_YARD_BASE.z) <= yard.breachRadiusM ** 2);
       trickleHorde(timeS, livingHordeEnemyCount());
@@ -2509,7 +2509,7 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     ruleset,
     state,
     usesElimination: id === 'standard' || id === 'realistic',
-    recordYardImpact() { if (yard) yardPostHit = true; },
+    recordYardImpact() { if (yard && state.horde) state.horde.yardBaseLost = true; },
     yardShielded(entityId, timeS) {
       const entity = yard && entityById.get(entityId);
       return !!entity && teamOf(entity) === 'alpha' && timeS < yardShieldUntil;

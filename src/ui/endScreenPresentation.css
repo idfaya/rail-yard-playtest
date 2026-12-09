@@ -15,6 +15,7 @@ body[data-cot-width] .cot-es.cot-es--record .es-ban{margin:0;font:700 clamp(40px
 /* (a defeat in the danger ink, a draw in the second ink: two near-whites told them apart, gauntlet r4) */
 body[data-cot-width] .cot-es.cot-es--record .es-ban.v{color:var(--accent)}body[data-cot-width] .cot-es.cot-es--record .es-ban.d{color:var(--text-danger)}
 body[data-cot-width] .cot-es.cot-es--record .es-ban.n{color:var(--ink-2)}
+.cot-es--record .es-yard-outcome{color:var(--ink-2);font:600 clamp(12px,2vw,18px)/1.25 var(--font-ui)}
 body[data-cot-width] .cot-es.cot-es--record .es-score{display:inline-flex;gap:.3em;font:700 clamp(26px,4.5vw,78px)/.84 var(--font-ui)}
 body[data-cot-width] .cot-es.cot-es--record .es-score .o{color:var(--team-own)}
 /* (the two sides' kills read as a score, not one figure: "40 40" read 4040, gauntlet r1) */

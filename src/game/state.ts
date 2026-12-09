@@ -3288,6 +3288,9 @@ function applyEliminationResult(
 }
 
 function emitBattleEnded(game: SoloGameState, bus: EventBus): void {
+  const horde = game.matchModeState?.horde;
+  const yardOutcome = !game.ruleset.yardDefense ? null : game.result === 'victory'
+    ? 'cleared' : horde?.yardBaseLost ? 'baseLost' : 'livesLost';
   bus.emit('battle:ended', {
     result: game.result,
     reason: game.resultReason,
@@ -3309,7 +3312,8 @@ function emitBattleEnded(game: SoloGameState, bus: EventBus): void {
     gameMode: game.gameMode,
     line: game.matchModeState?.line ? { ...game.matchModeState.line } : null,
     // battle endings (2026-09-25): the Horde report names the wave the last stand fell on
-    hordeWave: game.matchModeState?.horde ? game.matchModeState.horde.wave : null,
+    hordeWave: yardOutcome ? null : horde?.wave ?? null,
+    ...(yardOutcome ? { yardOutcome } : {}),
     // Jev commander (2026-09-25): the report names who commanded each side, and the commander's tallies
     brains: { enemy: (game.brains ?? DEFAULT_BRAIN_SETTINGS).opponent, allies: game.jev?.teams.includes('player') ? 'jev' : 'classic' },
     jev: game.jev ? game.jev.stats() : null,

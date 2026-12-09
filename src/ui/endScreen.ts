@@ -130,6 +130,7 @@ export interface EndScreenSummary {
   finalBlow?: FinalBlow | null;
   /** The Horde wave the last stand fell on. */
   hordeWave?: number | null;
+  yardOutcome?: 'cleared' | 'baseLost' | 'livesLost' | null;
   /** Jev commander (2026-09-25): who commanded each side's bots ('classic' | 'jev'); absent in rooms. */
   brains?: { readonly enemy: string; readonly allies: string } | null;
   /** Medals and achievement tiers this battle earned (serviceRecord.ts). */
@@ -1068,7 +1069,7 @@ export function createEndScreen(bus: EventBus, host: HTMLElement): EndScreenRunt
   function renderReportHero(result: EndScreenResult, sum: EndScreenSummary): void {
     // perf-246: the report covers the scene (the Garage warms on the canvas behind it): the battlefield's end still
     // (battle-end-r1) under the direction's grade, else the battle's frozen last frame (src/ui/reportBackdrop.ts)
-    const backdrop = reportBackdrop(battleEndArt(sum.mapId));
+    const backdrop = sum.yardOutcome ? null : reportBackdrop(battleEndArt(sum.mapId));
     host.style.setProperty('--report-map', backdrop ? `url("${backdrop}")` : 'none');
     const hero = el('div', 'es-hero', host);
     const kick = el('div', 'es-kick es-in', hero);
@@ -1095,11 +1096,15 @@ export function createEndScreen(bus: EventBus, host: HTMLElement): EndScreenRunt
       score.setAttribute('aria-label', t('endScreen.scoreAria', { own, enemy }));
       score.innerHTML = `<span class="o">${own}</span><span class="sep" aria-hidden="true">:</span><span class="e">${enemy}</span>`;
     }
+    if (sum.yardOutcome) {
+      const outcome = markDatum(el('span', 'es-yard-outcome', headline), 'objective');
+      outcome.textContent = t(`endScreen.yard.${sum.yardOutcome}`);
+    }
     el('div', 'es-rule', hero);
     const sub = el('div', 'es-sub es-in', hero);
     sub.style.setProperty('--i', nextI());
     sub.innerHTML = `${sum.playerVehicle ? `<b${datumAttr('tank-name')}>${escapeHtml(sum.playerVehicle)}</b>` : ''}` +
-      `<span class="es-why">${outcomeLine(result, sum)}</span>`;
+      (!sum.yardOutcome ? `<span class="es-why">${outcomeLine(result, sum)}</span>` : '');
     if (sum.finalBlow) {
       const blow = el('div', 'es-blow es-in', hero);
       blow.style.setProperty('--i', nextI());
@@ -1152,11 +1157,12 @@ export function createEndScreen(bus: EventBus, host: HTMLElement): EndScreenRunt
     const mode = sum.mode && Object.hasOwn(GAME_MODE_DEFINITIONS, sum.mode)
       ? GAME_MODE_DEFINITIONS[sum.mode as keyof typeof GAME_MODE_DEFINITIONS] : null;
     // (each mode glyph in its mode's own hue, components.css data-mode-tone: owner 2026-10-25)
-    if (mode) bits.push(`<span class="mode" data-mode-tone="${mode.id}"${datumAttr('mode-name')}>${uiIconSVG(mode.icon, 14)}<b>${escapeHtml(battleLoadModeLabel(mode.id))}</b></span>`);
+    if (mode) bits.push(`<span class="mode" data-mode-tone="${mode.id}"${datumAttr('mode-name')}>${uiIconSVG(mode.icon, 14)}<b>${escapeHtml(sum.yardOutcome ? t('hud.modeStatus.brickYard') : battleLoadModeLabel(mode.id))}</b></span>`);
     if (sum.map) bits.push(`<span${datumAttr('map-name')}>${uiIconSVG('map', 14)}<b>${escapeHtml(sum.map)}</b></span>`);
     if (sum.timeS > 0) {
       bits.push(`<span${datumAttr('clock')}>${datumGlyph('clock', 14)}<b>${fmtTime(sum.timeS)}</b></span>`);
     }
+    delete host.dataset.hordeWave;
     if (sum.hordeWave != null && Number.isFinite(sum.hordeWave)) {
       bits.push(`<span data-mode-tone="endless_horde">${uiIconSVG('modeHorde', 14)}<b>${t('endScreen.horde.wave', { wave: String(Math.max(1, Math.floor(sum.hordeWave))) })}</b></span>`);
       host.dataset.hordeWave = String(Math.floor(sum.hordeWave));

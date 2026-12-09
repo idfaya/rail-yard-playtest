@@ -77,6 +77,7 @@ for (let lost = 1; lost <= 3; lost++) {
 
 const hq = battle();
 hq.mode.recordYardImpact();
+assert.equal(hq.mode.state.horde.yardBaseLost, true);
 assert.equal(hq.mode.step(1 / 60, 4).result, 'bravo');
 
 

@@ -232,7 +232,9 @@ export function planBattleEnding(
   facts: EndingFacts = emptyFacts(),
 ): BattleEndingPlan {
   const reason = verdict.reason || 'elimination';
-  const wave = facts.wave ?? (modeState as { horde?: { wave?: number } | null } | null | undefined)?.horde?.wave ?? null;
+  const horde = (modeState as { horde?: { wave?: number; yardLives?: number; yardBaseLost?: boolean } | null } | null | undefined)?.horde;
+  const wave = facts.wave ?? horde?.wave ?? null;
+  const yard = horde?.yardLives != null;
   let plan: BattleEndingPlan;
   switch (reason) {
     case 'network_disconnect':
@@ -255,11 +257,16 @@ export function planBattleEnding(
       plan = cameraPlan('objective', goalFocus(verdict, modeState, facts), { key: 'ending.winningGoal' });
       break;
     case 'horde_overrun':
-      plan = replayPlan('lastStand', false, 'wreckOrbit', wreckFocus(verdict, facts),
-        { key: 'ending.lastStand', values: { wave: String(Math.max(1, Math.floor(wave ?? 1))) } });
+      plan = yard && horde.yardBaseLost
+        ? cameraPlan('objective', zoneFocus(verdict, modeState, facts), { key: 'endScreen.yard.baseLost' })
+        : replayPlan('lastStand', false, 'wreckOrbit', wreckFocus(verdict, facts),
+          yard ? { key: 'endScreen.yard.livesLost' }
+            : { key: 'ending.lastStand', values: { wave: String(Math.max(1, Math.floor(wave ?? 1))) } });
       break;
     case 'line_held':
-      plan = cameraPlan('lineOverview', sectorFocus(modeState, true), { key: 'ending.lineHeld' });
+      plan = yard
+        ? cameraPlan('objective', zoneFocus(verdict, modeState, facts), { key: 'endScreen.yard.cleared' })
+        : cameraPlan('lineOverview', sectorFocus(modeState, true), { key: 'ending.lineHeld' });
       break;
     case 'assault_overrun':
       plan = replayPlan('lastStand', false, 'lineOverview', sectorFocus(modeState, false), { key: 'ending.lineLost' });
