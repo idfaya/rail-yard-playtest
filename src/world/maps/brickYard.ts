@@ -10,11 +10,22 @@ export const brickYardConfig = {
   name: 'Brick Assembly Yard',
   blurb: 'Defend the base through a grid of breakable brick lanes.',
   // A light deck keeps the sun and the red brick readable, with clear air across the playfield.
-  clouds: { ...railyard.clouds, coverage: 0.32 },
+  clouds: { ...railyard.clouds, coverage: 0.24 },
   sky: {
-    ...railyard.sky, fogDensity: 0, cloudOpacity: 0.76, cloudOpacity2: 0.35,
-    // Keep the mobile sky's ambient fill neutral on the asphalt and brick.
-    shadeHex: 0xbfbdb8,
+    ...railyard.sky,
+    sunElevationDeg: 37, sunAzimuthDeg: 225,
+    sunIntensity: 2.48, sunColorHex: 0xfff3e0, postExposure: 0.88,
+    skyIntensity: 1.08, skyChroma: 0.30, rayleigh: 0.82, turbidity: 6.2, envIntensity: 0.21,
+    fogDensity: 0, fogTintHex: 0xb8bdc5,
+    cloudOpacity: 0.58, cloudOpacity2: 0.20, cloudTintHex: 0xececef,
+    // Lift the alley shadows with neutral fill so brick and asphalt stay legible.
+    shadeHex: 0xc6beb0, hemiIntensity: 0.66, fillIntensity: 0.51,
+    lighting: { ...railyard.sky.lighting, groundAlbedoHex: 0x827a70 },
+    atmosphere: {
+      ...railyard.sky.atmosphere,
+      horizonTintHex: 0xc9cbce, horizonTintAmount: 0.60,
+      zenithTintHex: 0xa1acc0, zenithTintAmount: 0.50,
+    },
   },
   terrain: {
     ...railyard.terrain,

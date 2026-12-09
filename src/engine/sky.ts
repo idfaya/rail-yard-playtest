@@ -57,6 +57,8 @@ type VectorPair = readonly [number, number];
 export interface SkyPreset {
   /** Dome radiance only; 1 preserves authored daylight. Applied under loading. */
   skyIntensity: number;
+  /** Saturation of scattered daylight on the dome and in its environment bake. */
+  skyChroma?: number;
   sunElevationDeg: number;
   sunAzimuthDeg: number;
   turbidity: number;
@@ -804,6 +806,7 @@ uniform float uDeckClosed;
 // 2026-10-04 (the deck's sun): the share of the closed deck that takes the sun's disc and its clear-air aureole away
 uniform float uDiscDeckFade;
 uniform float uSkyIntensity;
+uniform float uSkyChroma;
 uniform float uNight;
 uniform float uGalaxy;
 uniform vec3 uNebula;
@@ -827,6 +830,7 @@ void main() {
 	vec3 direction = normalize( vWorldPosition - cameraPosition );
 	vec3 skyDir = normalize( vec3( direction.x, max( direction.y, 0.0 ), direction.z ) );
 	vec3 skyCol = atmoSky( skyDir );
+	skyCol = mix( vec3( dot( skyCol, vec3( 0.2126, 0.7152, 0.0722 ) ) ), skyCol, uSkyChroma );
 	if ( uEnvBake > 0.5 ) {
 		// 2026-10-01, the environment bake (lightModel.ts): the raw sky — no display knee, no sun disc or glow (the sun
 		// lights only through the cascades, never as a shadowless fill folded into the diffuse mip) — and below the
@@ -976,6 +980,8 @@ function configureSkyUniforms(
   // and does not rerun onBeforeCompile just to refresh a preset's scalar.
   u.uSkyIntensity ??= { value: 1 };
   u.uSkyIntensity.value = preset.skyIntensity;
+  u.uSkyChroma ??= { value: 1 };
+  u.uSkyChroma.value = preset.skyChroma ?? 1;
   // round 22 (2026-09-18): a dimmed dome is a night dome — the atmosphere runtime's night preset runs
   // skyIntensity .08 — and the shader adds its starfield, galactic band and moon after that dimming
   // (inline arithmetic: the environment-cache receipt evaluates this function's source on its own —
@@ -1032,6 +1038,7 @@ function configureSkyUniforms(
   if (u.cloudCoverage) u.cloudCoverage.value = 0;
   sky.material.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uSkyIntensity = u.uSkyIntensity;
+    shader.uniforms.uSkyChroma = u.uSkyChroma;
     shader.uniforms.uNight = u.uNight;
     shader.uniforms.uGalaxy = u.uGalaxy;
     shader.uniforms.uNebula = u.uNebula;
@@ -1083,6 +1090,7 @@ function configureSkyUniforms(
 	// threshold and blooms locally) while the WIDE Mie halo stays fully
 	// knee-compressed — the old white-out mechanism cannot return.
 	float sunGlow = pow( max( dot( direction, vSunDirection ), 0.0 ), 240.0 );
+	skyCol = mix( vec3( dot( skyCol, vec3( 0.2126, 0.7152, 0.0722 ) ) ), skyCol, uSkyChroma );
 	skyCol += vec3( 1.30, 1.02, 0.68 ) * sunGlow * 0.50;
 	// break up gradient banding on the low-frequency sky ramps
 	skyCol += ( fract( sin( dot( gl_FragCoord.xy, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - 0.5 ) * ${SKY_DITHER.toFixed(4)};
@@ -1093,7 +1101,7 @@ function configureSkyUniforms(
     if (patched === shader.fragmentShader) {
       throw new Error('sky.ts: radiance-scale injection anchor not found in Sky shader');
     }
-    shader.fragmentShader = `uniform float uSkyIntensity;\nuniform float uNight;\nuniform float uGalaxy;\nuniform vec3 uNebula;\nuniform float uPlanetR;\nuniform vec3 uPlanetTint;
+    shader.fragmentShader = `uniform float uSkyIntensity;\nuniform float uSkyChroma;\nuniform float uNight;\nuniform float uGalaxy;\nuniform vec3 uNebula;\nuniform float uPlanetR;\nuniform vec3 uPlanetTint;
 uniform float uEarth;\nuniform sampler2D uEarthLand;\nuniform vec4 uStarLaw;\nuniform vec4 uStarShape;\nuniform vec3 uPlanetDir;\nuniform vec3 uPlanetSun;
 uniform float uPlanetPhase;\n${NIGHT_SKY_GLSL}\n${patched}`;
   };
@@ -1203,7 +1211,7 @@ function horizonColorCache(renderer: THREE.WebGLRenderer): HorizonColorCache | n
 function horizonColorKey(
   renderer: THREE.WebGLRenderer, sunDir: THREE.Vector3, preset: Readonly<SkyPreset>,
 ): string | null {
-  const scalars = [sunDir.x, sunDir.y, sunDir.z, preset.skyIntensity,
+  const scalars = [sunDir.x, sunDir.y, sunDir.z, preset.skyIntensity, preset.skyChroma ?? 1,
     preset.turbidity, preset.rayleigh, preset.mieCoefficient, preset.mieDirectionalG,
     renderer.toneMapping, renderer.toneMappingExposure];
   if (!scalars.every(Number.isFinite) || renderer.xr.isPresenting) return null;
@@ -1461,7 +1469,7 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer): Sk
       uDeckHorizon: { value: new THREE.Vector4(1, 1, 1, 0) },
       uDeckClosed: { value: 0 }, uDiscDeckFade: { value: 1 },
       // shared by reference with the Preetham dome: configureSkyUniforms refreshes both at once
-      uSkyIntensity: skyUniforms.uSkyIntensity, uNight: skyUniforms.uNight, uGalaxy: skyUniforms.uGalaxy,
+      uSkyIntensity: skyUniforms.uSkyIntensity, uSkyChroma: skyUniforms.uSkyChroma, uNight: skyUniforms.uNight, uGalaxy: skyUniforms.uGalaxy,
       uNebula: skyUniforms.uNebula, uEarth: skyUniforms.uEarth, uPlanetR: skyUniforms.uPlanetR, uPlanetTint: skyUniforms.uPlanetTint,
       uEarthLand: skyUniforms.uEarthLand,
       uStarLaw: skyUniforms.uStarLaw, uStarShape: skyUniforms.uStarShape,

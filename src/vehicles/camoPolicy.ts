@@ -440,7 +440,10 @@ const nationalTags = (nation: CamoTagId, environment: 'woodland' | 'desert' | 'u
 const solid = (base: string, weather: string): SharedCamoVisual => ({ scheme: 'solid', base, weather, patches: [] });
 /** Round 31 (owner 2026-09-20): one plain national service colour per nation (see NATIONAL_CAMO_PATTERN_IDS). */
 const NATIONAL_CAMO_PRESETS: readonly SharedCamoPreset[] = Object.freeze([
-  preset('national_usa', null, nationalTags('usa', 'woodland'), solid('#4a5a3a', '#56664a')),
+  preset('national_usa', null, nationalTags('usa', 'woodland'),
+    import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1'
+      ? { ...solid('#5c553c', '#75694b'), solidWeatheringIntensity: 1.13 }
+      : solid('#4a5a3a', '#56664a')),
   preset('national_de', null, nationalTags('de', 'woodland'), solid('#3f4a37', '#4a5642')),
   preset('national_ru', null, nationalTags('ru', 'woodland'), solid('#44553a', '#4f6144')),
   preset('national_uk', null, nationalTags('uk', 'woodland'), solid('#3b4a3c', '#465547')),

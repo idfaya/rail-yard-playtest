@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../game/stateCore.ts';
 import { YARD_BOARD_HALF_M, YARD_BRICK_SECTION_HEIGHT_M, YARD_CELL_M, YARD_ROWS, yardBrickColumns, yardTileCenter } from '../sim/brickYardLayout.ts';
-import { bakeAsphalt, bakeMasonry, bakeRolledSteel } from './brickYardSurfaces.ts';
+import { bakeAsphalt, bakeConcrete, bakeMasonry, bakeRolledSteel } from './brickYardSurfaces.ts';
 import { setObbShape, type CollisionRecord } from './collision.ts';
 
 type ShadowSetup = (material: THREE.Material) => void;
@@ -59,7 +59,7 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
       water.push({ ...floor, y: ground - .10 });
       makeRecord(lay(x, z, ground - .18, YARD_CELL_M, 1.6), 'yard-water', false);
     } else if (type === 'I') ice.push(floor);
-    else paving.push({ ...floor, tint: .75 + rng() * .25 });
+    else paving.push({ ...floor, w: YARD_CELL_M, d: YARD_CELL_M, tint: .92 + rng() * .08 });
     if (type === 'B' || type === 'X' || type === 'R') {
       const records: CollisionRecord[] = [];
       function addBrick(dx: number, dz: number, base: number, height: number, depth: number, support?: Brick): Brick {
@@ -163,14 +163,13 @@ export function createBrickYardBoard(groundAt: (x: number, z: number) => number,
   }
 
   const asphalt = bakeAsphalt();
-  pool('tile-asphalt', paving, addSurface(asphalt, .007), block, false);
+  pool('tile-asphalt', paving, addSurface(asphalt, .003), block, false);
   pool('tile-water', water, material({ color: 0x173b4b, roughness: .24, metalness: .28 }), block, false);
   pool('tile-ice', ice, material({ color: 0x617f88, roughness: .28, metalness: .16 }), block, false);
   pool('tile-brush', hedges, material({ color: 0x405537, roughness: 1 }), brush, false);
-  const cap = material({ map: asphalt.albedo, bumpMap: asphalt.properties, bumpScale: .007,
-    color: 0xaba39a, roughnessMap: asphalt.properties, roughness: 1 });
+  const cap = addSurface(bakeConcrete(), .025);
   for (const [name, pieces, h] of [['tile-brick', stone, SECTION_M], ['tile-base-brick', lowStone, LOW_WALL_M]] as const) {
-    const brick = addSurface(bakeMasonry(q, h), .069);
+    const brick = addSurface(bakeMasonry(q, h), .050);
     const mesh = pool(name, pieces, [brick, brick, cap, brick, brick, brick], h === SECTION_M ? mainBrickBlock : block);
     pieces.forEach((box, index) => instanceByRecord.set(box.record, { mesh, index, box }));
   }

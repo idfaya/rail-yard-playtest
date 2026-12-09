@@ -74,9 +74,9 @@ function bakeSurface(name: string, width: number, height: number, paint: (u: num
 }
 
 export function bakeMasonry(widthM: number, heightM: number): SurfaceMaps {
-  const columns = Math.round(widthM / 0.245);
+  const columns = Math.round(widthM / 0.29);
   // A running bond needs an even number of courses at the vertical wrap.
-  const courses = 2 * Math.round(heightM / 0.176);
+  const courses = 2 * Math.round(heightM / 0.204);
   const brickWidth = widthM / columns;
   const courseHeight = heightM / courses;
   return bakeSurface('masonry', 768, Math.round(768 * heightM / widthM), (u, v, out) => {
@@ -94,17 +94,37 @@ export function bakeMasonry(widthM: number, heightM: number): SurfaceMaps {
     const wear = grain(u, v, 27, 42, 7638);
     const flake = smooth(0.63, 0.91, wear) * (0.32 + pores * 0.68);
     const face = smooth(0.0041, 0.011 + flake * 0.004, jointM);
-    const damp = (1 - smooth(0.015, 0.38, v)) * (0.25 + grain(u, v, 11, 9, 8721) * 0.75);
-    const wash = grain(u, v, 19, 7, 9221) * 0.57 + grain(u, v, 4, 8, 911) * 0.43;
-    const brickTone = 26 * (burn - 0.5) + 19 * (firedGrain - 0.5) + 11 * (pores - 0.5) - 13 * damp;
-    const chalk = smooth(0.56, 0.79, wash) * 0.24 + flake * 0.18;
-    const mortarTone = 13 * (pores - 0.5) + 11 * (wash - 0.5) - 15 * damp;
-    const cavity = 0.85 + 0.15 * smooth(0.003, 0.038, jointM);
-    out.r = mix(116 + mortarTone, mix(158 + brickTone, 173, chalk), face) * cavity;
-    out.g = mix(102 + mortarTone, mix(77 + brickTone * 0.65, 119, chalk), face) * cavity;
-    out.b = mix(88 + mortarTone, mix(56 + brickTone * 0.46, 91, chalk), face) * cavity;
-    out.height = mix(0.14 + pores * 0.075, 0.59 + firedGrain * 0.115 + pores * 0.065 - flake * 0.08, face);
-    out.roughness = mix(0.98, 0.77 + pores * 0.105 + chalk * 0.06, face);
+    const wash = grain(u, v, 13, 7, 9221) * 0.57 + grain(u, v, 4, 5, 911) * 0.43;
+    const dust = (1 - smooth(0.04, 0.46, v * heightM)) * (0.35 + wash * 0.65);
+    const brickTone = 47 * (burn - 0.5) + 17 * (firedGrain - 0.5) + 10 * (pores - 0.5);
+    const chalk = smooth(0.55, 0.83, wash) * 0.18 + flake * 0.13 + dust * 0.62;
+    const mortarTone = 14 * (pores - 0.5) + 15 * (wash - 0.5);
+    const distanceFromTop = (1 - v) * heightM;
+    // Cast coping across the top of each independently destructible section.
+    const coping = 1 - smooth(0.16, 0.185, distanceFromTop + (wear - 0.5) * 0.023);
+    const concrete = 127 + 24 * (wear - 0.5) + 22 * (pores - 0.5);
+    const cavity = 0.94 + 0.06 * smooth(0.003, 0.042, jointM);
+    out.r = mix(mix(136 + mortarTone, mix(144 + brickTone, 157, chalk), face) * cavity, concrete + 5, coping);
+    out.g = mix(mix(122 + mortarTone, mix(66 + brickTone * 0.74, 119, chalk), face) * cavity, concrete, coping);
+    out.b = mix(mix(108 + mortarTone, mix(46 + brickTone * 0.58, 96, chalk), face) * cavity, concrete - 8, coping);
+    const relief = mix(0.22 + pores * 0.04, 0.60 + firedGrain * 0.13 + pores * 0.06 - flake * 0.08, face);
+    out.height = mix(relief, 0.65 + pores * 0.10, coping);
+    out.roughness = mix(0.97, 0.87 + pores * 0.09, face);
+    out.metalness = 0;
+  });
+}
+
+export function bakeConcrete(): SurfaceMaps {
+  return bakeSurface('concrete', 384, 384, (u, v, out) => {
+    const pores = grain(u, v, 127, 121, 7719);
+    const stone = grain(u, v, 51, 46, 537);
+    const wear = grain(u, v, 9, 8, 221);
+    const tone = 126 + 35 * (pores - 0.5) + 27 * (stone - 0.5) + 28 * (wear - 0.5);
+    out.r = tone + 5;
+    out.g = tone;
+    out.b = tone - 9;
+    out.height = 0.39 + pores * 0.14 + stone * 0.08;
+    out.roughness = 0.92 + pores * 0.055;
     out.metalness = 0;
   });
 }
@@ -119,10 +139,10 @@ export function bakeAsphalt(): SurfaceMaps {
     const wear = smooth(0.55, 0.92, aggregate) * (0.7 + 0.31 * grit);
     const fracture = Math.abs(grain(u, v, 20, 18, 1969) - 0.47 + 0.084 * (traffic - 0.5));
     const cracks = (1 - smooth(0.006, 0.016, fracture)) * smooth(0.56, 0.83, patches);
-    const tone = 83 + (aggregate - 0.5) * 10 + grit * 5 + wear * 9 + dust * 16 - cracks * 17;
-    out.r = tone + 1 + dust * 3;
+    const tone = 79 + (aggregate - 0.5) * 8 + grit * 8 + wear * 6 + dust * 7 - cracks * 11;
+    out.r = tone + 2 + dust * 3;
     out.g = tone + dust * 2;
-    out.b = tone - 1;
+    out.b = tone - 2;
     out.height = 0.43 + aggregate * 0.12 + grit * 0.045 + wear * 0.055 - cracks * 0.09;
     out.roughness = 0.93 + dust * 0.03 + grit * 0.025;
     out.metalness = 0;

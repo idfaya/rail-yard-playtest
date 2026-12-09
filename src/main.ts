@@ -2451,10 +2451,11 @@ const soloBattleDeployment = createSoloBattleDeploymentAccess({
     },
     prepareAtmosphere: async () => {
       // the proving ground keeps its own light (sim/matchRuleset.ts PROVING_GROUND_RULES.timeOfDay)
-      const provingTime = game.ruleset?.provingGround?.timeOfDay;
-      await battleAtmosphere.prepare(game.battleCount, game.mapId, provingTime ? [provingTime] : battlePreferences.times);
+      const yard = currentWorld()?.terrainVariant === 'brick-yard';
+      const fixedTime = yard ? 'day' : game.ruleset?.provingGround?.timeOfDay;
+      await battleAtmosphere.prepare(game.battleCount, game.mapId, fixedTime ? [fixedTime] : battlePreferences.times);
       await frontline.prepare(game.battleCount, game.mapId);
-      await mapAmbience.prepare(game.battleCount, game.mapId, battleAmbienceTime());
+      if (!yard) await mapAmbience.prepare(game.battleCount, game.mapId, battleAmbienceTime());
     },
     prepareNightLighting: () => nightLighting.prepare(),
     runSceneWatchdog: async (assertCurrent: () => void) => {
@@ -2631,7 +2632,10 @@ const soloBattleStart = createSoloBattleStartAccess({
       setupBattle,
       combatWarm,
       presentation: battlePresentation,
-      applyPlayerCamo: (specId: string) => applyCamoPatterns(specId),
+      applyPlayerCamo: (specId: string) => {
+        if (BRICK_YARD_TRIAL) setCamoOverride(specId, 'national_usa');
+        applyCamoPatterns(specId);
+      },
       applyRosterCamo: applyCamoPatternsChunked,
     },
     ui: {
