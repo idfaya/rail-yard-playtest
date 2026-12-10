@@ -1,0 +1,6 @@
+import{c as e,o as t}from"./brickYardLayout-nw6sfd4j.js";var n=38,r=t.length*n,i=(900-r)/2,a=(560-r)/2,o={S:`#6d7a83`,W:`#284a59`,F:`#4e573d`,I:`#899c9b`,R:`#6e6050`,X:`#554b42`,H:`#e5bc77`};function s(t,r,s){let c=i+r*n,l=a+s*n;return t===`B`?e(r,s).map((e,t)=>e===0?``:`<rect x="${c+t*n/2+2}" y="${l+2}" width="16" height="34" rx="2" fill="${e===2?`#9e5945`:`#704237`}"/>`).join(``):`<rect x="${c+2}" y="${l+2}" width="34" height="34" rx="2" fill="${o[t]??`#2b3034`}"/>`}var c;function l(){if(c)return c;let e=t.map((e,t)=>Array.from(e,(e,n)=>s(e,n,t)).join(``)).join(``),n=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560">
+<defs><radialGradient id="light"><stop stop-color="#313738"/><stop offset="1" stop-color="#101418"/></radialGradient></defs>
+<path fill="url(#light)" d="M0 0h900v560H0z"/>
+<rect x="${i-5}" y="${a-5}" width="${r+10}" height="${r+10}" fill="#181d20" stroke="#606060"/>
+${e}
+</svg>`;return c=`data:image/svg+xml;base64,${btoa(n)}`,c}var u;function d(){if(u)return u;let e=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${i} ${a} ${r} ${r}">${t.map((e,t)=>Array.from(e,(e,n)=>s(e,n,t)).join(``)).join(``)}</svg>`;return u=`data:image/svg+xml;base64,${btoa(e)}`}export{d as n,l as t};

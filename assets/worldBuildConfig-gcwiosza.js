@@ -1,1 +1,0 @@
-export{t as worldBuildConfig}from"./worldBuildConfig-bynh16g8.js";
