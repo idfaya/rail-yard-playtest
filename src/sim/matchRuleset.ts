@@ -1127,6 +1127,7 @@ export interface MatchRuleset {
     ammoCacheFraction: number;
     headquartersFortifyS: number;
     enemies: readonly YardEnemyProfile[];
+    pattonGunnery: YardPattonGunnery;
   };
   /** Enemy country id under MONO-NATION (null = AUTO, or the operation decides); RANDOM ignores it. */
   readonly enemyNation: string | null;
@@ -1707,6 +1708,46 @@ export interface YardEnemyProfile {
   readonly supply?: YardSupply;
 }
 
+type YardAmmoCalibration = {
+  readonly name?: string;
+  readonly pen100Mm: number;
+  readonly pen1000Mm: number;
+  readonly pen2000Mm: number;
+};
+
+interface YardPattonGunnery {
+  readonly armor: Readonly<Record<string, readonly [physicalMm: number, materialFactor: number]>>;
+  readonly rounds: Readonly<Record<string, YardAmmoCalibration>>;
+}
+
+// The yard uses a single thickness per existing zone. The M48A2 G A2 and
+// CM11 provide Patton-family reference values; the smaller lower zones and
+// roofs are representative values for the yard's coarser geometry.
+const yardCastArmor = 0.94;
+const yardPattonGunnery: YardPattonGunnery = {
+  armor: {
+    upper_glacis: [110, yardCastArmor],
+    lower_front: [100, yardCastArmor],
+    hull_side_upper_L: [76, yardCastArmor],
+    hull_side_upper_R: [76, yardCastArmor],
+    hull_side_lower_L: [51, yardCastArmor],
+    hull_side_lower_R: [51, yardCastArmor],
+    hull_rear: [35, yardCastArmor],
+    hull_roof: [25, 1],
+    turret_cheek_L: [130, yardCastArmor],
+    turret_cheek_R: [130, yardCastArmor],
+    mantlet: [152, yardCastArmor],
+    turret_side_L: [76, yardCastArmor],
+    turret_side_R: [76, yardCastArmor],
+    turret_rear: [51, yardCastArmor],
+    turret_roof: [25, 1],
+  },
+  rounds: {
+    APFSDS: { pen100Mm: 428, pen1000Mm: 411, pen2000Mm: 391 },
+    HEAT: { name: 'DM12 HEAT-FS', pen100Mm: 400, pen1000Mm: 400, pen2000Mm: 400 },
+  },
+};
+
 const yardPatrol = Object.freeze({ role: 'patrol', speed: .78, reloadScale: 1 } as const);
 const yardRunner = Object.freeze({ role: 'runner', speed: 1.45, reloadScale: 1 } as const);
 const yardGunner = Object.freeze({ role: 'gunner', speed: .88, reloadScale: .8 } as const);
@@ -1735,7 +1776,7 @@ export function brickYardRuleset(): MatchRuleset {
     yardDefense: Object.freeze({
       lives: 3, openingEnemies: 2, fieldRepairS: 12, crewHitPoints: 100, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
       baseAimRangeM: 42, directAmmoRackDetonation: true, ammoCacheFraction: .12, headquartersFortifyS: 18,
-      enemies: yardEnemies,
+      enemies: yardEnemies, pattonGunnery: yardPattonGunnery,
     }),
     horde: Object.freeze({
       ...horde, waveSize: yardEnemies.length, waveStep: 0, waveCurve: 0, maxAlive: 3,

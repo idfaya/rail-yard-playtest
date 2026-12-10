@@ -130,6 +130,7 @@ import {
 import { mulberry32 } from './stateCore.ts';
 import { YARD_DEPLOYMENT, YARD_HQ, planYardRoute } from '../sim/brickYardLayout.ts';
 import { createMatchModeController, normalizeGameMode } from '../sim/matchModes.ts';
+import { brickYardCombatSpec } from '../sim/brickYardCombatSpec.ts';
 import { classifyShellSurface, shellHitsWater } from '../sim/shellSurface.ts';
 import { createDestructionMatch, resetStructureRecords, type DestructionMatch } from '../sim/destructionMatch.ts';
 import { createFortifiedCoverLedger, isFortifiedCoverRecord, type FortifiedCoverLedger } from '../sim/fortifiedCover.ts';
@@ -1347,6 +1348,8 @@ export function setupBattle(
     ? pickNationalBattle(game, playerSpecId, game.battleCount, rosterPlan.national) : null;
   if (game.ruleset.yardDefense) {
     game.tanks = pickBrickYardParticipants(game, playerSpecId, game.ruleset.enemies ?? 0) as SoloEntity[];
+    const yardSpec = brickYardCombatSpec(game.tanks[0].spec, game.ruleset.yardDefense);
+    for (const entity of game.tanks) entity.spec = yardSpec;
   } else if (national) {
     game.tanks = national.participants as SoloEntity[];
     game._nationalAllyIds = new Set(national.allies.map((entity) => entity.id));

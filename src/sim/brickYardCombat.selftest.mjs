@@ -5,6 +5,9 @@ import { applyRulesetToCombat, brickYardRuleset, rulesetUnlimitedFor } from './m
 import { createCombatState, resolveHeBurst, resolveShellHit, startPostShotReload, tickFire, tickModuleRepairs } from './damage.ts';
 import { consumeAmmunition, replenishAmmunition, roundsInAmmoRack } from './ammunition.ts';
 import { tankPoseFromState, traceTank } from './armor.ts';
+import { brickYardCombatSpec } from './brickYardCombatSpec.ts';
+import { ensureAuthorityFleet } from '../vehicles/authorityFleet.ts';
+import { getSpec } from '../vehicles/specs.ts';
 import { createShell } from './ballistics.ts';
 import { capturePenetrationPreview } from '../game/penetrationPreview.ts';
 import { penetrationCameraOffset } from '../ui/penetrationCutaway.ts';
@@ -288,6 +291,42 @@ assert.equal(intactArmor.combat.crewHealth.driver.hp, fullCrewHp);
 assert.equal(blastImpact(35, 'gun').event.crewOverpressure, undefined);
 assert.equal(blastImpact(35, 'transmission', 'HESH').event.crewOverpressure, undefined);
 
+await ensureAuthorityFleet(['m48a5_patton']);
+const fleetPatton = getSpec('m48a5_patton');
+const yardPatton = brickYardCombatSpec(fleetPatton, yard);
+assert.deepEqual(yardPatton.gun.shells.map(shell => shell.pen100Mm), [428, 400, 45]);
+assert.deepEqual(fleetPatton.gun.shells.map(shell => shell.pen100Mm), [580, 520, 45]);
+assert.deepEqual(yardPatton.armor.gunBarrel, fleetPatton.armor.gunBarrel);
+
+const centerPose = tankPoseFromState(makeTarget().state);
+function frontTrace(tank, height) {
+  return traceTank(new Vector3(0, height, 20), new Vector3(0, height, -20),
+    centerPose, tank.armor);
+}
+for (const [height, name, oldKe, newKe] of [
+  [1.25, 'lower_front', 70, 94],
+  [1.45, 'upper_glacis', 70, 103],
+  [2.1, 'mantlet', 120, 143],
+]) {
+  const oldFace = frontTrace(fleetPatton, height).find(hit => hit.kind === 'plate');
+  const newFace = frontTrace(yardPatton, height).find(hit => hit.kind === 'plate');
+  assert.equal(oldFace.plate.name, name);
+  assert.equal(newFace.plate.name, name);
+  assert.equal(oldFace.plate.keMm, oldKe);
+  assert.equal(newFace.plate.keMm, newKe);
+  assert.deepEqual(newFace.point.toArray(), oldFace.point.toArray());
+  assert.equal(newFace.impactAngleDeg, oldFace.impactAngleDeg);
+}
+function frontHeatHit(tank) {
+  const target = makeTarget(tank);
+  const shell = createShell(tank.gun.shells[1], 'player', true,
+    new Vector3(0, 1.45, 20), new Vector3(0, 0, -1), 1);
+  shell.pos.set(0, 1.45, -20);
+  return resolveShellHit(shell, target, frontTrace(tank, 1.45), () => .1);
+}
+assert.equal(frontHeatHit(fleetPatton).kind, 'pen');
+assert.equal(frontHeatHit(yardPatton).kind, 'nonpen');
+
 const rack = makeTarget();
 const lethal = impact(rack, 35, 'ammoRack', 25);
 assert.equal(lethal.ammoRacked, true);
@@ -388,4 +427,4 @@ startPostShotReload(ammunition.combat, spec);
 assert.equal(ammunition.combat.reload.t, spec.gun.reloadS);
 assert.equal(consumeAmmunition(ammunition.combat, 0), true);
 assert.equal(consumeAmmunition(ammunition.combat, 0), false);
-console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor, independent module and crew durability, rack occupancy, finite ammo and regular reload');
+console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor, independent module and crew durability, rack occupancy, calibrated Patton armor and penetration, finite ammo and regular reload');
