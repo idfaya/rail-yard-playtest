@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { createMatchModeController } from './matchModes.ts';
 import { applyRulesetToCombat, brickYardRuleset, rulesetUnlimitedFor } from './matchRuleset.ts';
-import { createCombatState, resolveShellHit, startPostShotReload, tickModuleRepairs } from './damage.ts';
+import { createCombatState, resolveHeBurst, resolveShellHit, startPostShotReload, tickModuleRepairs } from './damage.ts';
 import { consumeAmmunition } from './ammunition.ts';
 import { createShell } from './ballistics.ts';
 import { capturePenetrationPreview } from '../game/penetrationPreview.ts';
@@ -137,12 +137,14 @@ const makeTarget = () => {
   const state = { pos: new Vector3(), yaw: 0, visualPitch: 0, visualRoll: 0, turretYaw: 0, gunPitch: 0 };
   return { id: 'target', combat, spec, state };
 };
-function impact(target, thicknessMm, module, moduleDmg = round.moduleDmg) {
-  const shot = createShell({ ...round, moduleDmg }, 'player', true, new Vector3(0, 1, -5), new Vector3(0, 0, 1), 1);
+function impact(target, thicknessMm, component, moduleDmg = round.moduleDmg, type = round.type) {
+  const shot = createShell({ ...round, moduleDmg, type }, 'player', true, new Vector3(0, 1, -5), new Vector3(0, 0, 1), 1);
   shot.pos.set(0, 1, 1);
   const plate = { kind: 'main', name: 'test_plate', physicalMm: thicknessMm, keMm: thicknessMm, ceMm: thicknessMm };
   const hits = [{ kind: 'plate', point: new Vector3(0, 1, -1), normal: new Vector3(0, 0, -1), impactAngleDeg: 0, t: 2 / 3, plate }];
-  if (module) hits.push({ kind: 'module', point: new Vector3(0, 1, -.5), t: .75, module });
+  if (component) hits.push({ point: new Vector3(0, 1, -.5), t: .75,
+    ...(typeof component === 'string' ? { kind: 'module', module: component } : { kind: 'crew', ...component }),
+  });
   return resolveShellHit(shot, target, hits, () => .5);
 }
 
@@ -163,6 +165,125 @@ assert.deepEqual(tickModuleRepairs(tracked.combat, yard.fieldRepairS - 1), []);
 assert.deepEqual(tickModuleRepairs(tracked.combat, 1), ['trackL']);
 assert.equal(tracked.combat.modules.trackL.state, 'yellow');
 assert.equal(tracked.combat.hp, spec.hp);
+
+const stranded = makeTarget();
+assert.equal(impact(stranded, 35, 'engine').destroyed, false);
+assert.equal(stranded.combat.modules.engine.state, 'red');
+assert.equal(stranded.combat.modules.gun.state, 'ok');
+assert.equal(impact(stranded, 35, 'gun').destroyed, false);
+assert.equal(stranded.combat.modules.gun.state, 'red');
+assert.equal(stranded.combat.hp, spec.hp);
+assert.deepEqual(Object.values(stranded.combat.crew), [true, true, true, true]);
+assert.ok(tickModuleRepairs(stranded.combat, yard.fieldRepairS).includes('gun'));
+assert.equal(stranded.combat.modules.engine.state, 'yellow');
+assert.equal(stranded.combat.modules.gun.state, 'yellow');
+
+const crewTarget = makeTarget();
+const driver = { crew: 'driver' };
+const fullCrewHp = yard.crewHitPoints;
+assert.equal(impact(crewTarget, 350, driver, fullCrewHp).kind, 'nonpen');
+assert.equal(crewTarget.combat.crewHealth.driver.hp, fullCrewHp);
+const wound = impact(crewTarget, 35, driver, fullCrewHp / 2);
+assert.deepEqual(wound.crewWounded, ['driver']);
+assert.deepEqual(wound.crewHit, []);
+assert.equal(crewTarget.combat.crew.driver, true);
+assert.equal(crewTarget.combat.crewHealth.driver.hp, fullCrewHp / 2);
+assert.equal(crewTarget.combat.crewHealth.gunner.hp, fullCrewHp);
+assert.equal(crewTarget.combat.hp, spec.hp);
+
+const crewPreview = capturePenetrationPreview(wound, crewTarget.state, {
+  turretPivot: [0, 0, 0],
+  crew: [{ crew: 'driver', min: [-.5, .5, -.6], max: [.5, 1.5, 0] }],
+});
+assert.equal(crewPreview.markers.find(marker => marker.name === 'driver')?.state, 'damaged');
+
+const knockedOut = impact(crewTarget, 35, driver, fullCrewHp / 2);
+assert.deepEqual(knockedOut.crewHit, ['driver']);
+assert.equal(knockedOut.destroyed, false);
+assert.equal(crewTarget.combat.crewHealth.driver.hp, 0);
+assert.equal(crewTarget.combat.crew.driver, false);
+assert.equal(impact(crewTarget, 35, { crew: 'gunner' }).destroyed, false);
+assert.equal(impact(crewTarget, 35, { crew: 'loader' }).destroyed, true);
+assert.equal(crewTarget.combat.crewHealth.commander.hp, fullCrewHp);
+assert.equal(makeTarget().combat.crewHealth.driver.hp, fullCrewHp);
+
+for (const type of ['APFSDS', 'HEAT']) {
+  const cleanHit = makeTarget();
+  const event = impact(cleanHit, 35, driver, 105, type);
+  assert.deepEqual(event.crewHit, ['driver']);
+  assert.equal(cleanHit.combat.crewHealth.driver.hp, 0);
+  assert.equal(cleanHit.combat.crewHealth.gunner.hp, fullCrewHp);
+  assert.equal(event.destroyed, false);
+}
+
+const marginalPen = makeTarget();
+const marginalImpact = impact(marginalPen, 190, driver, 105, 'APFSDS');
+assert.equal(marginalImpact.kind, 'pen');
+assert.deepEqual(marginalImpact.crewWounded, ['driver']);
+assert.ok(marginalPen.combat.crewHealth.driver.hp > fullCrewHp / 2);
+
+function fragmentTarget(shielded = false) {
+  const target = makeTarget();
+  target.spec = { ...spec, armor: {
+    ...spec.armor,
+    crew: [
+      { crew: 'driver', min: [.08, .95, -.05], max: [.18, 1.05, .05] },
+      { crew: 'gunner', min: [.49, .95, -.05], max: [.59, 1.05, .05] },
+    ],
+    modules: shielded
+      ? [{ module: 'engine', min: [.04, .9, -.58], max: [.11, 1.1, -.42] }]
+      : [],
+  }};
+  return target;
+}
+
+const fragmentPen = fragmentTarget();
+const fragmentImpact = impact(fragmentPen, 35, null, round.moduleDmg);
+assert.equal(fragmentImpact.kind, 'pen');
+assert.deepEqual(fragmentImpact.crewWounded, ['driver', 'gunner']);
+
+const jetPen = fragmentTarget();
+const jetImpact = impact(jetPen, 35, null, round.moduleDmg, 'HEAT');
+assert.deepEqual(jetImpact.crewWounded, ['driver']);
+assert.ok(jetPen.combat.crewHealth.driver.hp > fragmentPen.combat.crewHealth.driver.hp);
+
+const screenedCrew = fragmentTarget(true);
+const screenedImpact = impact(screenedCrew, 35, null, round.moduleDmg);
+assert.deepEqual(screenedImpact.crewWounded, ['gunner']);
+assert.equal(screenedCrew.combat.crewHealth.driver.hp, fullCrewHp);
+
+function blastImpact(thicknessMm, module, type = 'HE') {
+  const target = makeTarget();
+  target.spec = { ...spec, armor: { ...spec.armor, crew: [
+    { crew: 'driver', min: [.25, .95, -.7], max: [.35, 1.05, -.6] },
+    { crew: 'gunner', min: [-.35, .95, -.7], max: [-.25, 1.05, -.6] },
+    { crew: 'loader', turretLocal: true, min: [.25, .95, -.7], max: [.35, 1.05, -.6] },
+  ] } };
+  const shot = createShell({ ...round, type }, 'player', true,
+    new Vector3(0, 1, -5), new Vector3(0, 0, 1), 1);
+  shot.pos.set(0, 1, 1);
+  const point = new Vector3(0, 1, -1);
+  const plate = { kind: 'main', name: 'blast_plate', physicalMm: thicknessMm, keMm: thicknessMm, ceMm: thicknessMm };
+  const hits = [{ kind: 'plate', point, normal: new Vector3(0, 0, -1), impactAngleDeg: 0,
+    t: 2 / 3, plate, impactFrame: 'hull' }];
+  if (module) hits.push({ kind: 'module', point: new Vector3(0, 1, -.5), t: .75, module, impactFrame: 'hull' });
+  const [event] = resolveHeBurst(shot, point, [target], target, hits, () => .5);
+  return { event, combat: target.combat };
+}
+
+const pressurized = blastImpact(35, 'transmission');
+assert.equal(pressurized.event.kind, 'he_pen');
+assert.deepEqual(pressurized.event.crewOverpressure, ['driver', 'gunner']);
+assert.deepEqual(pressurized.event.crewHit, ['driver', 'gunner']);
+assert.equal(pressurized.combat.crewHealth.loader.hp, fullCrewHp);
+assert.equal(pressurized.combat.destroyed, false);
+
+const intactArmor = blastImpact(350, 'transmission');
+assert.equal(intactArmor.event.kind, 'he_splash');
+assert.equal(intactArmor.event.crewOverpressure, undefined);
+assert.equal(intactArmor.combat.crewHealth.driver.hp, fullCrewHp);
+assert.equal(blastImpact(35, 'gun').event.crewOverpressure, undefined);
+assert.equal(blastImpact(35, 'transmission', 'HESH').event.crewOverpressure, undefined);
 
 const rack = makeTarget();
 const lethal = impact(rack, 35, 'ammoRack', 25);
@@ -200,4 +321,4 @@ startPostShotReload(ammunition.combat, spec);
 assert.equal(ammunition.combat.reload.t, spec.gun.reloadS);
 assert.equal(consumeAmmunition(ammunition.combat, 0), true);
 assert.equal(consumeAmmunition(ammunition.combat, 0), false);
-console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor and modules, finite ammo and regular reload');
+console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor, independent module and crew durability, finite ammo and regular reload');

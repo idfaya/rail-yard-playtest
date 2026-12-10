@@ -36,7 +36,9 @@ export function capturePenetrationPreview(
   const casualties = new Set(event.crewHit);
   const markers = new Map<string, { marker: PenetrationPreview['markers'][number]; distance: number }>();
   for (const target of blastTargets(tankPoseFromState(state), armor)) {
-    const status = target.kind === 'module' ? damage.get(target.name) : undefined;
+    const status = target.kind === 'module' ? damage.get(target.name)
+      : casualties.has(target.name) ? 'red'
+      : event.crewWounded?.includes(target.name) ? 'yellow' : undefined;
     if (target.kind === 'module' && !status && !internalModules.has(target.name)) continue;
     const point = target.point.sub(state.pos).applyQuaternion(inverse);
     delta.copy(point).sub(entry);
@@ -49,7 +51,7 @@ export function capturePenetrationPreview(
       distance,
       marker: {
         name: target.name, kind: target.kind, point: point.toArray(),
-        state: status === 'red' || (target.kind === 'crew' && casualties.has(target.name)) ? 'disabled'
+        state: status === 'red' ? 'disabled'
           : status === 'yellow' ? 'damaged' : 'intact',
       },
     });

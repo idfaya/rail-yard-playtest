@@ -292,6 +292,7 @@ export interface AimArmorInfo {
 interface BlastTarget {
   kind: 'module' | 'crew';
   name: string;
+  crewCompartment?: 'hull' | 'turret';
   external: boolean;
   point: Vector3;
 }
@@ -1576,6 +1577,7 @@ function appendBlastCrewTargets(
       out.push({
         kind: 'crew',
         name: box.crew,
+        crewCompartment: box.turretLocal ? 'turret' : 'hull',
         external: false,
         point: new Vector3(center[0], center[1], center[2]).applyMatrix4(matrix),
       });

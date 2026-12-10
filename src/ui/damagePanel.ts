@@ -93,6 +93,7 @@ interface DamagePanelCombatState {
   destroyed?: boolean;
   modules: Record<string, DamagePanelModuleState>;
   crew: Record<string, boolean>;
+  crewHealth?: Record<string, { hp: number; maxHp: number }>;
   fire: { burning: boolean; tickTimer?: number; ticksLeft?: number };
 }
 
@@ -751,7 +752,8 @@ export function createDamagePanel(options: DamagePanelOptions = {}): DamagePanel
     }
     if (combat && combat.crew) {
       for (const k in combat.crew) {
-        if (combat.crew[k] === false) s += `crew:${k}:red;`;
+        const state = crewState(k);
+        if (state !== 'ok') s += `crew:${k}:${state};`;
       }
     }
     return s;
@@ -836,27 +838,35 @@ export function createDamagePanel(options: DamagePanelOptions = {}): DamagePanel
     ctx.restore();
   }
 
-  function drawCrewPip(name: string, px: number, py: number, alive: boolean): void {
+  function crewState(name: string): ModuleStateName {
+    if (combat?.crew[name] === false) return 'red';
+    const health = combat?.crewHealth?.[name];
+    return health && health.hp < health.maxHp ? 'yellow' : 'ok';
+  }
+
+  function drawCrewPip(name: string, px: number, py: number, state: ModuleStateName): void {
     const icon = CREW_ICON[name];
     if (!icon) return;
-    const color = alive ? HEALTHY_CREW_COLOR : STATE_COLOR.red;
-    const radius = alive ? 5.6 : 6.5;
+    const healthy = state === 'ok';
+    const color = healthy ? HEALTHY_CREW_COLOR : STATE_COLOR[state];
+    const radius = healthy ? 5.6 : 6.5;
     ctx.save();
     ctx.translate(px, py);
-    if (!alive) {
+    if (!healthy) {
       ctx.shadowColor = color;
       ctx.shadowBlur = 5;
     }
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.fillStyle = alive ? 'rgba(5,18,40,0.86)' : 'rgba(35,9,12,0.94)';
+    ctx.fillStyle = state === 'red' ? 'rgba(35,9,12,0.94)' : 'rgba(5,18,40,0.86)';
     ctx.fill();
-    ctx.strokeStyle = alive ? 'rgba(90,169,255,0.9)' : color;
-    ctx.lineWidth = alive ? 0.9 : 1.3;
+    ctx.strokeStyle = healthy ? 'rgba(90,169,255,0.9)' : color;
+    ctx.lineWidth = healthy ? 0.9 : 1.3;
     ctx.stroke();
     ctx.shadowBlur = 0;
-    ctx.globalAlpha = alive ? 0.94 : 1;
-    ctx.scale(alive ? 0.58 : 0.68, alive ? 0.58 : 0.68);
+    ctx.globalAlpha = healthy ? 0.94 : 1;
+    const scale = healthy ? 0.58 : 0.68;
+    ctx.scale(scale, scale);
     icon(ctx, color);
     ctx.restore();
   }
@@ -1000,8 +1010,7 @@ export function createDamagePanel(options: DamagePanelOptions = {}): DamagePanel
       if (anchor.turretLocal) panelPtTurret(anchor.sourceX, anchor.sourceZ, point);
       else panelPtHull(anchor.sourceX, anchor.sourceZ, point);
       if (anchor.kind === 'crew') {
-        const alive = !combat || !combat.crew || combat.crew[anchor.name] !== false;
-        drawCrewPip(anchor.name, point[0], point[1], alive);
+        drawCrewPip(anchor.name, point[0], point[1], crewState(anchor.name));
       } else {
         drawPip(anchor.name, point[0], point[1], moduleState(anchor.name));
       }

@@ -148,6 +148,7 @@ export interface CombatState {
   /** False on snapshot mirrors that carry module states without repair timers. */
   moduleRepairProgressKnown?: boolean;
   crew: Record<string, boolean>;
+  crewHealth?: Record<string, { hp: number; maxHp: number }>;
   fire: { burning: boolean; tickTimer: number; ticksLeft: number };
   eraSpent: Set<string>;
   reload: ReloadState;
@@ -241,6 +242,8 @@ export interface HitEvent {
   hpRemoved: number;
   modulesHit: Array<{ module: ModuleId; newState: ModuleStateName; dmg: number }>;
   crewHit: string[];
+  crewWounded?: string[];
+  crewOverpressure?: string[];
   fireStarted: boolean;
   ammoRacked: boolean;
   destroyed: boolean;
@@ -271,7 +274,7 @@ interface ResolutionContext {
   shellSpec: DamageShellSpec;
   rng: Rng;
   modulesHit: HitEvent['modulesHit'];
-  crewHit: string[];
+  event: HitEvent;
   chanceScale: number;
   dmgScale: number;
   weaponModulesRolled?: Set<ModuleId>;
@@ -287,12 +290,13 @@ interface LiveShellResolution extends ResolutionContext {
   target: DamageTarget;
   hits: ArmorHit[];
   behavior: ShellBehavior;
-  event: HitEvent;
   dmgRoll: number;
   overshootM: number;
   pen: number;
   hullPen: boolean;
   entryPoint: Vector3 | null;
+  entryPenMm: number;
+  crewPathScale: number;
   decided: boolean;
   limitM: number;
   straddlers: Array<ModuleHit | CrewHit>;
@@ -737,22 +741,53 @@ function rollModuleDamage(
  * Crew saving throw. RNG consumed once per crew intersection (fixed order).
  * @param {object} ctx resolution context
  * @param {string} crewName CrewName
- * @param {boolean} isHe use the reduced HE-splash chance
- * @returns {void}
+ * @param source distinguishes an internal direct hit, fragments, and external HE splash
+ * @param {number} postPenScale damage multiplier for the path that reached the crew
  */
-function rollCrewHit(ctx: ResolutionContext, crewName: string, isHe: boolean): void {
+function rollCrewHit(
+  ctx: ResolutionContext,
+  crewName: string,
+  source: 'direct' | 'fragment' | 'splash',
+  postPenScale = 1,
+): void {
   const roll = ctx.rng(); // always consumed — fixed order
   if (ctx.combat.modeCriticalDamage === false) return; // RULESETS: no consumables, no casualties
   if (!(crewName in ctx.combat.crew) || ctx.combat.crew[crewName] === false) return;
   // EQUIPMENT SYSTEM: spall liner halves crew hits from HE splash only —
   // direct penetrations bypass the liner.
-  const chance = ctx.combat.modeModuleOnlyDamage && !isHe ? 1 : isHe
-    ? CREW_HIT_CHANCE_HE * equipMult(ctx.combat, 'crewHe')
-    : CREW_HIT_CHANCE;
-  if (roll < chance) {
-    ctx.combat.crew[crewName] = false;
-    ctx.crewHit.push(crewName);
+  const chance = source === 'splash' ? CREW_HIT_CHANCE_HE * equipMult(ctx.combat, 'crewHe')
+    : ctx.combat.modeModuleOnlyDamage ? 1 : CREW_HIT_CHANCE;
+  if (roll >= chance) return;
+
+  if (ctx.combat.crewHealth?.[crewName]) {
+    if (ctx.event.crewWounded?.includes(crewName)) return;
+    const damage = ctx.shellSpec.moduleDmg ?? ctx.shellSpec.caliberMm;
+    // A clean penetrator or jet intersection gets the full damage rating.
+    // Fragments and blast have separate scales, and the path still attenuates a direct hit.
+    let damageScale = 0.5;
+    if (source === 'splash') damageScale = 0.15;
+    if (source === 'direct' && behaviorOf(ctx.shellSpec.type).kindClass !== 'HE') damageScale = 1;
+    applyCrewDamage(ctx, crewName, damage * damageScale * postPenScale);
+    return;
   }
+  ctx.combat.crew[crewName] = false;
+  ctx.event.crewHit.push(crewName);
+}
+
+function applyCrewDamage(ctx: ResolutionContext, crewName: string, damage: number): boolean {
+  const health = ctx.combat.crewHealth?.[crewName];
+  if (!health || ctx.combat.crew[crewName] !== true || !(damage > 0)) return false;
+  health.hp = Math.max(0, health.hp - damage);
+  const wounded = ctx.event.crewWounded;
+  const index = wounded?.indexOf(crewName) ?? -1;
+  if (health.hp > 0) {
+    if (index < 0) (ctx.event.crewWounded ??= []).push(crewName);
+  } else {
+    if (index >= 0) wounded!.splice(index, 1);
+    ctx.combat.crew[crewName] = false;
+    ctx.event.crewHit.push(crewName);
+  }
+  return true;
 }
 
 /**
@@ -769,8 +804,7 @@ function finalizeTarget(combat: CombatState, ammoRacked: boolean): boolean {
   }
   const names = Object.keys(combat.crew);
   const viableCrew = names.filter(n => combat.crew[n] !== false).length;
-  const disabledBeyondRepair = combat.modeModuleOnlyDamage && combat.modules.engine?.hp === 0 && combat.modules.gun?.hp === 0;
-  if (names.length > 0 && (viableCrew === 0 || (combat.modeModuleOnlyDamage && names.length > 1 && viableCrew < 2)) || disabledBeyondRepair) {
+  if (names.length > 0 && (viableCrew === 0 || (combat.modeModuleOnlyDamage && names.length > 1 && viableCrew < 2))) {
     combat.destroyed = true;
     combat.hp = 0;
   }
@@ -1029,6 +1063,14 @@ function postPenetrationLimitM(caliberMm: number): number {
   return Math.max(POSTPEN_MIN_M, (Math.max(0, caliberMm) * POSTPEN_CALIBERS) / 1000);
 }
 
+function crewPenetrationScale(remainingMm: number, incomingMm: number): number {
+  return Math.min(1, Math.max(0.15, 2 * remainingMm / Math.max(1, incomingMm)));
+}
+
+function heavyCrewShield(hit: ModuleHit): boolean {
+  return !hit.external && (hit.module === 'engine' || hit.module === 'transmission');
+}
+
 function processModuleTraceHit(
   resolution: LiveShellResolution,
   hit: ModuleHit,
@@ -1037,6 +1079,7 @@ function processModuleTraceHit(
   if (external || resolution.hullPen) {
     const weapon = hit.module === 'roofGun' || resolution.target.spec.armor?.externalWeapons?.some(part => part.module === hit.module);
     mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, weapon, resolution.hullPen && !external));
+    if (resolution.hullPen && heavyCrewShield(hit)) resolution.crewPathScale *= 0.55;
   } else {
     resolution.straddlers.push(hit);
   }
@@ -1060,8 +1103,12 @@ function processCrewTraceHit(
   resolution: LiveShellResolution,
   hit: CrewHit,
 ): void {
-  if (resolution.hullPen) rollCrewHit(resolution, hit.crew, false);
-  else resolution.straddlers.push(hit);
+  if (!resolution.hullPen) {
+    resolution.straddlers.push(hit);
+    return;
+  }
+  const scale = crewPenetrationScale(resolution.pen, resolution.shell.freshPenRollMm!) * resolution.crewPathScale;
+  rollCrewHit(resolution, hit.crew, 'direct', scale);
 }
 
 function resolveRicochetPlate(
@@ -1147,8 +1194,11 @@ function resolveScreenPlate(
 function flushStraddlers(resolution: LiveShellResolution, plateT: number): void {
   for (const hit of resolution.straddlers) {
     if (!((hit.tExit ?? -Infinity) > plateT)) continue;
-    if (hit.kind === 'crew') rollCrewHit(resolution, hit.crew, false);
-    else mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, false, true));
+    if (hit.kind === 'crew') processCrewTraceHit(resolution, hit);
+    else {
+      mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, false, true));
+      if (heavyCrewShield(hit)) resolution.crewPathScale *= 0.55;
+    }
   }
 }
 
@@ -1162,15 +1212,18 @@ function resolveMainPlate(
     if (!resolution.hullPen) {
       resolution.hullPen = true;
       resolution.entryPoint = hit.point;
+      resolution.entryPenMm = resolution.pen - effMm;
       event.kind = 'pen';
       stampImpact(event, hit, effMm, resolution.pen);
       stampShotInfo(event, hit, resolution.shellSpec, resolution.target, shell.vel);
       event.damage = hullDamageTaken(combat, dmgRoll);
       combat.hp -= event.damage;
       resolution.decided = true;
+      resolution.pen = resolution.entryPenMm;
       flushStraddlers(resolution, hit.t);
+    } else {
+      resolution.pen -= effMm;
     }
-    resolution.pen -= effMm;
     return TRACE_CONTINUE;
   }
   if (!resolution.hullPen) {
@@ -1240,7 +1293,8 @@ function applySeamInternalDamage(
     }
     // Other module hits have no crew key and are the same no-op in rollCrewHit.
     if (hit.kind === 'crew') {
-      rollCrewHit(resolution, hit.crew, false);
+      const scale = crewPenetrationScale(resolution.pen - seamMm, resolution.shell.freshPenRollMm!);
+      rollCrewHit(resolution, hit.crew, 'direct', scale);
     }
   }
 }
@@ -1281,20 +1335,51 @@ function resolveUndecidedTrace(resolution: LiveShellResolution): boolean {
   return false;
 }
 
-/** Fragment cone after a real armor penetration; authored compartments decide casualties. */
 function realisticFragments(resolution: LiveShellResolution): void {
-  if(!resolution.combat.modeModuleOnlyDamage || !resolution.hullPen || !resolution.entryPoint || !resolution.target.spec.armor)return;
-  const direction=resolution.shell.vel.clone().normalize();
-  const depth=Math.max(1.6,Math.min(4,resolution.shellSpec.caliberMm*.025));
-  const offset=new Vector3();
-  for(const box of blastTargets(tankPoseFromState(resolution.target.state),resolution.target.spec.armor)){
-    offset.subVectors(box.point,resolution.entryPoint);
-    const along=offset.dot(direction),width=.18+Math.max(0,along)*.48;
-    if(along<-.05 || along>depth || offset.lengthSq()-along*along>width*width)continue;
-    if(box.kind==='module'){
-      if(box.external || resolution.event.modulesHit.some(hit=>hit.module===box.name))continue;
-      mergeModuleOutcome(resolution.event,rollModuleDamage(resolution,box.name as ModuleId));
-    }else if(!resolution.event.crewHit.includes(box.name))rollCrewHit(resolution,box.name,false);
+  const { combat, event, entryPoint, hullPen, shell, shellSpec, target } = resolution;
+  const armor = target.spec.armor;
+  if (!combat.modeModuleOnlyDamage || !hullPen || !entryPoint || !armor) return;
+
+  const direction = shell.vel.clone().normalize();
+  const depth = Math.max(1.6, Math.min(4, shellSpec.caliberMm * 0.025));
+  const pose = tankPoseFromState(target.state);
+  const offset = new Vector3();
+  const jet = resolution.behavior.kindClass === 'CE';
+  const crewSpread = jet ? 0.22 : shellSpec.type === 'APCR' ? 0.30 : 0.48;
+  const entryScale = crewPenetrationScale(resolution.entryPenMm, shell.freshPenRollMm!);
+  for (const box of blastTargets(pose, armor)) {
+    offset.subVectors(box.point, entryPoint);
+    const along = offset.dot(direction);
+    if (along < -0.05 || along > depth) continue;
+    const lateralSq = offset.lengthSq() - along * along;
+    const spread = box.kind === 'crew' && combat.crewHealth ? crewSpread : 0.48;
+    const width = 0.18 + Math.max(0, along) * spread;
+    if (lateralSq > width * width) continue;
+
+    if (box.kind === 'module') {
+      if (box.external || event.modulesHit.some(hit => hit.module === box.name)) continue;
+      mergeModuleOutcome(event, rollModuleDamage(resolution, box.name as ModuleId));
+      continue;
+    }
+    if (event.crewHit.includes(box.name) || event.crewWounded?.includes(box.name)) continue;
+
+    let scale = 1;
+    if (combat.crewHealth) {
+      const distance = offset.length();
+      if (distance > 0.04) {
+        // Start just past the penetrated surface. Intervening armor and the
+        // engine/transmission can absorb fragments on the way to this seat.
+        const start = entryPoint.clone().addScaledVector(offset, 0.04 / distance);
+        const barriers = traceTank(start, box.point, pose, armor, combat.eraSpent);
+        const blocked = barriers.some(hit => hit.t < 0.98 && (hit.kind === 'plate'
+          ? hit.plate.kind !== 'era' && hit.plate.physicalMm >= 12
+          : hit.kind === 'module' && heavyCrewShield(hit)));
+        if (blocked) continue;
+      }
+      const distanceScale = Math.max(0.35, 1 - 0.65 * Math.max(0, along) / depth);
+      scale = (jet ? 0.28 : 0.55) * entryScale * distanceScale;
+    }
+    rollCrewHit(resolution, box.name, 'fragment', scale);
   }
 }
 
@@ -1469,12 +1554,13 @@ export function resolveShellHit(
     shellSpec: spec,
     rng,
     modulesHit: event.modulesHit,
-    crewHit: event.crewHit,
     chanceScale: 1,
     dmgScale: 1,
     pen: shell.remainingPenMm,
     hullPen: false,
     entryPoint: null,
+    entryPenMm: 0,
+    crewPathScale: 1,
     decided: false,
     limitM: postPenetrationLimitM(spec.caliberMm),
     // The injected string has no hit kind and is an identical no-op when deferred intersections flush.
@@ -1556,7 +1642,7 @@ function sweepAuthoredHeBlast(
       const moduleName = box.name as ModuleId;
       rollHeBlastModule(ctx, event, rolled, moduleName, box.external || moduleName === 'gun');
     } else {
-      rollCrewHit(ctx, box.name, true);
+      rollCrewHit(ctx, box.name, 'splash');
     }
   }
 }
@@ -1580,7 +1666,7 @@ function sweepFallbackHeBlast(
         hit.external === true || hit.module === 'gun',
       );
     } else if (hit.kind === 'crew') {
-      rollCrewHit(ctx, hit.crew, true);
+      rollCrewHit(ctx, hit.crew, 'splash');
     }
   }
 }
@@ -1782,12 +1868,39 @@ function findHeBurstPlate(
   return { plateHit: null, eraArmorMm };
 }
 
+const OVERPRESSURE_BREACH_MODULES = new Set<ModuleId>([
+  'engine', 'transmission', 'fuelTank', 'ammoRack',
+]);
+
+function applyCrewOverpressure(
+  ctx: ResolutionContext,
+  target: DamageTarget,
+  plateHit: PlateHit,
+  dmgRoll: number,
+): void {
+  const compartment = plateHit.impactFrame;
+  if (compartment !== 'hull' && compartment !== 'turret') return;
+  const radiusM = Math.min(3, shellBlastRadiusM(ctx.shellSpec));
+  const closest = new Map<string, number>();
+  const pose = tankPoseFromState(target.state);
+  for (const seat of blastTargets(pose, target.spec.armor)) {
+    if (seat.kind !== 'crew' || seat.crewCompartment !== compartment) continue;
+    const distance = seat.point.distanceTo(plateHit.point);
+    if (distance < (closest.get(seat.name) ?? radiusM)) closest.set(seat.name, distance);
+  }
+  for (const [name, distance] of closest) {
+    const damage = 0.5 * dmgRoll * (1 - distance / radiusM);
+    if (applyCrewDamage(ctx, name, damage)) (ctx.event.crewOverpressure ??= []).push(name);
+  }
+}
+
 function applyHePenetration(
   shell: DamageShell,
   target: DamageTarget,
   hits: ArmorHit[],
   plateHit: PlateHit,
   effMm: number,
+  pressureBreachAllowed: boolean,
   dmgRoll: number,
   ctx: ResolutionContext,
   event: HitEvent,
@@ -1798,17 +1911,31 @@ function applyHePenetration(
   event.damage = hullDamageTaken(target.combat, dmgRoll);
   target.combat.hp -= event.damage;
   const limitM = postPenetrationLimitM(shell.spec.caliberMm);
+  let pressurePathOpen = pressureBreachAllowed && shell.spec.type === 'HE' && !!ctx.combat.crewHealth;
+  let pressureBreach = false;
   for (const hit of hits) {
     const spanEnd = hit.tExit ?? hit.t;
     if (spanEnd <= plateHit.t) continue;
     if (hit.t > plateHit.t && hit.point.distanceTo(plateHit.point) > limitM) break;
+    if (hit.kind === 'plate' && hit.plate.kind === 'main' && hit.point.distanceToSquared(plateHit.point) > 0.0016) {
+      pressurePathOpen = false;
+    }
     if (hit.kind === 'module') {
+      const before = event.modulesHit.length;
       mergeModuleOutcome(event, rollModuleDamage(ctx, hit.module, false, !hit.external));
+      if (pressurePathOpen && !hit.external && hit.impactFrame === plateHit.impactFrame
+          && OVERPRESSURE_BREACH_MODULES.has(hit.module) && event.modulesHit.length > before) pressureBreach = true;
       continue;
     }
     // The only remaining hit variant is a plate, whose absent crew key is an identical no-op in rollCrewHit.
-    if (hit.kind === 'crew') rollCrewHit(ctx, hit.crew, false);
+    if (hit.kind === 'crew') {
+      const scale = crewPenetrationScale(shell.remainingPenMm - effMm, shell.freshPenRollMm!);
+      rollCrewHit(ctx, hit.crew, 'direct', scale);
+      if (pressurePathOpen && hit.impactFrame === plateHit.impactFrame
+          && (event.crewHit.includes(hit.crew) || event.crewWounded?.includes(hit.crew))) pressureBreach = true;
+    }
   }
+  if (pressureBreach) applyCrewOverpressure(ctx, target, plateHit, dmgRoll);
 }
 
 function applyHeSurfaceBurst(
@@ -1858,7 +1985,7 @@ function heDirectHit(
     shellSpec: spec,
     rng,
     modulesHit: event.modulesHit,
-    crewHit: event.crewHit,
+    event,
     chanceScale: 1,
     dmgScale: 1,
   };
@@ -1872,7 +1999,8 @@ function heDirectHit(
 
   const { effMm } = effectiveThickness(spec, plateHit.plate, plateHit.impactAngleDeg);
   if (plateHit.plate.kind === 'main' && shell.remainingPenMm >= effMm) {
-    applyHePenetration(shell, target, hits, plateHit, effMm, dmgRoll, ctx, event);
+    const pressureBreachAllowed = shell.remainingPenMm >= effMm + eraArmorMm;
+    applyHePenetration(shell, target, hits, plateHit, effMm, pressureBreachAllowed, dmgRoll, ctx, event);
   } else {
     applyHeSurfaceBurst(shell, target, hits, plateHit, effMm, eraArmorMm, dmgRoll, ctx, event);
   }
@@ -2076,7 +2204,7 @@ function resolveHeSplashTarget(
     shellSpec: shell.spec,
     rng,
     modulesHit: event.modulesHit,
-    crewHit: event.crewHit,
+    event,
     chanceScale: 0.5,
     dmgScale: 0.5,
   };
@@ -2102,7 +2230,7 @@ function resolveHeSplashTarget(
   sweepHeBlast(ctx, event, tank, burstPoint, radiusM, hits, plateHit.plate.moduleLink);
   event.destroyed = finalizeTarget(tank.combat, event.ammoRacked);
   settleHullPoints(event, tank.combat, hpBefore);
-  return event.damage > 0 || event.modulesHit.length > 0 || event.crewHit.length > 0
+  return event.damage > 0 || event.modulesHit.length > 0 || event.crewHit.length > 0 || event.crewWounded?.length
     ? event
     : null;
 }

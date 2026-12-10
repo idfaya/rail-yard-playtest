@@ -1117,6 +1117,7 @@ export interface MatchRuleset {
     lives: number;
     openingEnemies: number;
     fieldRepairS: number;
+    crewHitPoints: number;
     spawnShieldS: number;
     playableHalfExtentM: number;
     breachRadiusM: number;
@@ -1731,7 +1732,7 @@ export function brickYardRuleset(): MatchRuleset {
     moduleOnlyDamage: true,
     destruction: DESTRUCTION_OFF,
     yardDefense: Object.freeze({
-      lives: 3, openingEnemies: 2, fieldRepairS: 12, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
+      lives: 3, openingEnemies: 2, fieldRepairS: 12, crewHitPoints: 100, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
       baseAimRangeM: 42, directAmmoRackDetonation: true, ammoCacheFraction: .12, headquartersFortifyS: 18,
       enemies: yardEnemies,
     }),
@@ -2091,6 +2092,8 @@ interface RulesetCombatState {
   modeModuleOnlyDamage?: boolean;
   modeDirectAmmoRackDetonation?: boolean;
   modeFieldRepairS?: number;
+  crew?: Record<string, boolean>;
+  crewHealth?: Record<string, { hp: number; maxHp: number }>;
 }
 
 interface RulesetShellSpec { readonly type?: string }
@@ -2117,7 +2120,14 @@ export function applyRulesetToCombat(
   combat.modeCriticalDamage = ruleset.criticalDamage;
   combat.modeModuleOnlyDamage = !!ruleset.moduleOnlyDamage;
   if (ruleset.yardDefense?.directAmmoRackDetonation) combat.modeDirectAmmoRackDetonation = true;
-  if (ruleset.yardDefense) combat.modeFieldRepairS = ruleset.yardDefense.fieldRepairS;
+  if (ruleset.yardDefense) {
+    const { fieldRepairS, crewHitPoints } = ruleset.yardDefense;
+    combat.modeFieldRepairS = fieldRepairS;
+    if (combat.crew) {
+      combat.crewHealth = Object.fromEntries(Object.entries(combat.crew).map(([name, alive]) =>
+        [name, { hp: alive ? crewHitPoints : 0, maxHp: crewHitPoints }]));
+    }
+  }
   if (ruleset.reloadScale !== 1) {
     const mults = combat.equipMults || (combat.equipMults = {});
     const current = mults.reload;
