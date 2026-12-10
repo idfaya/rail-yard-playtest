@@ -60,6 +60,13 @@ export const YARD_DEPLOYMENT = {
 
 export const YARD_HQ = Object.freeze(yardTileCenter(6, 12));
 
+export const YARD_ROADBLOCK = Object.freeze({
+  guardArrival: { ...yardTileCenter(7, 5), yaw: Math.PI },
+  guardPost: { ...yardTileCenter(6, 7), yaw: Math.PI },
+  flankerArrival: { ...yardTileCenter(11, 7), yaw: Math.PI },
+  flankerCorner: yardTileCenter(9, 8),
+});
+
 const neighbors = [[0, -1], [1, 0], [0, 1], [-1, 0]] as const;
 
 /** Breadth-first on the actual tile lanes. If the goal is solid, stop at its nearest reachable approach. */

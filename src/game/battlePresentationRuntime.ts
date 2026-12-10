@@ -4,16 +4,20 @@ import { syncTankEnergyVisual, clearJuggernautVisual, TANK_ENERGY, type TankEner
 import { modeLightsTanks, type YardEnemyRole, type YardSupply } from '../sim/matchRuleset.ts';
 import { YARD_ENEMY_ROLES } from '../ui/yardEnemyRoles.ts';
 import type { MatchModePresentationState } from '../sim/matchModes.ts';
-import type { ArmorEnvelope } from '../vehicles/specHelpers.ts';
+import type { ArmorEnvelope, ArmorPlate } from '../vehicles/specHelpers.ts';
 import type { syncMissionAttachment as SyncMissionAttachment } from './missionAttachmentVisual.ts';
 import { syncGunshipVisual, hideGunshipVisual } from './gunshipVisual.ts';
 import type { AerialView } from '../sim/aerialCombat.ts';
 import {
   BoxGeometry,
+  BufferGeometry,
+  DoubleSide,
+  Float32BufferAttribute,
   Group,
   MathUtils,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   Vector3,
   type Object3D,
   type PerspectiveCamera,
@@ -70,10 +74,12 @@ interface TankEntity {
   isPlayer?: boolean;
   yardEnemyRole?: YardEnemyRole;
   yardSupply?: YardSupply;
+  yardEncounter?: 'roadblock' | 'flanker';
   state: TankState | null;
   combat: { hp?:number;maxHp?:number;destroyed?: boolean; modules?: Partial<Record<string, {state: 'ok' | 'yellow' | 'red'}>> } | null;
   visual: TankVisual | null;
   spec: {
+    id: string;
     armor: ArmorEnvelope;
     era: string;
     topSpeedKmh: number;
@@ -146,6 +152,62 @@ function syncYardIdentification(entity: TankEntity, root: Object3D): void {
     stripe.visible = index < style.stripes;
   });
   marker.mount.scale.setScalar(carrier ? 1.24 : 1);
+}
+
+// The reinforcement faces use the Patton's existing plate outlines and rig frames.
+const yardGuardPlates = new WeakMap<Object3D, Mesh[]>();
+const yardGuardGeometries = new Map<string, BufferGeometry>();
+const yardGuardSteel = new MeshStandardMaterial({ color: 0x69746a, roughness: 0.86, side: DoubleSide });
+
+function yardGuardPanelGeometry(plate: ArmorPlate, offset: Vector3): BufferGeometry {
+  const cached = yardGuardGeometries.get(plate.name);
+  if (cached) return cached;
+  const points = plate.verts.map(point => new Vector3().fromArray(point));
+  const midpoint = new Vector3();
+  for (const point of points) midpoint.add(point);
+  midpoint.divideScalar(points.length);
+  const normal = new Vector3().subVectors(points[1], points[0])
+    .cross(new Vector3().subVectors(points[2], points[0])).normalize();
+  if (normal.z < 0) normal.negate();
+  for (const point of points) point.lerp(midpoint, 0.08).addScaledVector(normal, 0.08).sub(offset);
+  const positions: number[] = [];
+  for (let i = 1; i + 1 < points.length; i++) {
+    positions.push(...points[0].toArray(), ...points[i].toArray(), ...points[i + 1].toArray());
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.computeVertexNormals();
+  yardGuardGeometries.set(plate.name, geometry);
+  return geometry;
+}
+
+function syncYardGuardPlates(entity: TankEntity, root: Object3D, reinforced: Readonly<Record<string, unknown>>): void {
+  const armored = entity.yardEncounter === 'roadblock' && entity.spec.id === 'm48a5_patton';
+  let plates = yardGuardPlates.get(root);
+  if (!plates && armored) {
+    plates = [];
+    const hull = root.getObjectByName('rig_hull') ?? root;
+    const turret = root.getObjectByName('rig_turret');
+    const gun = root.getObjectByName('rig_gun');
+    const armor = entity.spec.armor;
+    const add = (plate: ArmorPlate, parent: Object3D, offset: Vector3) => {
+      const mesh = new Mesh(yardGuardPanelGeometry(plate, offset), yardGuardSteel);
+      mesh.name = `yard-guard-${plate.name}`;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      plates!.push(mesh);
+    };
+    const origin = new Vector3();
+    const gunPivot = new Vector3().fromArray(armor.gunPivot);
+    for (const face of armor.hullPlates) if (reinforced[face.name]) add(face, hull, origin);
+    for (const face of armor.turretPlates) {
+      if (!reinforced[face.name] || !turret) continue;
+      if (face.gunFollow && gun) add(face, gun, gunPivot);
+      else add(face, turret, origin);
+    }
+    yardGuardPlates.set(root, plates);
+  }
+  for (const plate of plates ?? []) plate.visible = armored;
 }
 
 /** The solo step's turret bodies, as the presentation reads them (sim/wreckTurrets.ts). */
@@ -430,7 +492,11 @@ export function createBattlePresentationRuntime({
     // updated this frame. Battle cleanup must not dispose that live effect.
     if (game.phase !== 'garage' || visual !== pedestalVisual) {
       syncModeVisual(entity, dtFrame, game.phase === 'battle');
-      if (game.ruleset.yardDefense) syncYardIdentification(entity, visual.root);
+      const yard = game.ruleset.yardDefense;
+      if (yard) {
+        syncYardIdentification(entity, visual.root);
+        syncYardGuardPlates(entity, visual.root, yard.roadblock.armor);
+      }
     }
     return viewDistanceM;
   };

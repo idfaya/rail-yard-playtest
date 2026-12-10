@@ -14,7 +14,7 @@ import { applyJuggernautScale } from './juggernautScale.ts';
 import { botDriven } from './botDriven.ts';
 import type { MatchPlacement } from './matchPlacement.ts';
 import { placementTankRadius } from './hullRadius.ts';
-import { YARD_DEPLOYMENT } from './brickYardLayout.ts';
+import { YARD_DEPLOYMENT, YARD_ROADBLOCK } from './brickYardLayout.ts';
 import { ASSAULT_LINE_FRACTIONS } from './assaultLines.ts';
 import { MATCH_MODE_ARENA_HALF_EXTENT_M as WORLD_MARGIN_M } from './matchObjectiveLayouts.ts';
 import {
@@ -104,6 +104,8 @@ export interface MatchModeEntity {
   modeSpeedMultiplier?: number;
   yardEnemyRole?: YardEnemyRole;
   yardSupply?: YardSupply;
+  yardEncounter?: 'roadblock' | 'flanker';
+  yardFlankEntered?: boolean;
   /** The destination both builders' mode route push last sent this bot; a revive clears it (the next push lands). */
   _modeTargetX?: number;
   _modeTargetZ?: number;
@@ -402,6 +404,7 @@ export interface MatchModeController<
   recordDestruction(victimId: string, killerId: string | null): void;
   recordYardImpact(timeS?: number): void;
   yardShielded(entityId: string, timeS: number): boolean;
+  recordYardShot(entityId: string): void;
   step(dt: number, timeS: number): MatchModeResult | null;
   requestSupply(entityId:string,kind:'ammo'|'heal',timeS:number):boolean;
   tryHitBall(shell: { dead?: boolean; prevPos: Vec3Like; pos: Vec3Like; vel: Vec3Like;
@@ -490,6 +493,9 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
   let yardShieldUntil = yard?.spawnShieldS ?? 0;
   let yardArrivals = 0;
   let yardPortal = 0;
+  let yardRoadblock: Entity | null = null;
+  let yardRoadblockAtS = 0;
+  let yardRoadblockFired = false;
   const infectionStamped=new WeakSet<object>();
   // a wave mode's hostiles reload slower (the Horde's or Frontline's hostileReloadScale), stamped once per combat state
   // like the infection's
@@ -1016,15 +1022,22 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
       && livingHordeEnemyCount() === 0;
     const straggler = strandedPending > 0;
     if (yard) {
+      const profile = yard.enemies[yardArrivals];
+      if (!profile) return false;
+      if (profile.encounter === 'flanker' && yardRoadblock && !yardRoadblock.combat.destroyed
+          && !yardRoadblockFired && placementTimeS < yardRoadblockAtS + yard.roadblock.releaseAfterS) return false;
       const ports = YARD_DEPLOYMENT.bravo;
-      for (let offset = 0; offset < ports.length; offset++) {
-        const index = (yardPortal + offset) % ports.length;
-        const spawn = ports[index];
+      const staged = profile.encounter === 'roadblock' ? YARD_ROADBLOCK.guardArrival
+        : profile.encounter === 'flanker' ? YARD_ROADBLOCK.flankerArrival : null;
+      const firstPortal = profile.encounter === 'roadblock' ? 1 : profile.encounter === 'flanker' ? 2 : yardPortal;
+      const candidates = staged ? [staged, ports[firstPortal]]
+        : [ports[firstPortal], ports[(firstPortal + 1) % ports.length], ports[(firstPortal + 2) % ports.length]];
+      for (const [offset, spawn] of candidates.entries()) {
         const occupied = entities.some(other => other !== entity && other.modeActive !== false && !other.combat.destroyed
           && squaredDistance(other, spawn.x, spawn.z) < hordeRules.spawnMinHumanM ** 2);
         if (occupied) continue;
-        const profile = yard.enemies[yardArrivals];
-        if (!profile) return false;
+        entity.yardEncounter = profile.encounter;
+        entity.yardFlankEntered = false;
         reviveAtSpawn(entity, 1, spawn);
         if (respawnAt.has(entity.id)) {
           // Yard arrivals retry through the hostile queue so they retain their deck position.
@@ -1038,8 +1051,13 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
         entity.yardEnemyRole = profile.role;
         entity.yardSupply = profile.supply;
         stampPhysics(entity, baseSpeed * profile.speed);
+        if (profile.encounter === 'roadblock') {
+          yardRoadblock = entity;
+          yardRoadblockAtS = placementTimeS;
+          yardRoadblockFired = false;
+        }
         yardArrivals++;
-        yardPortal = (index + 1) % ports.length;
+        if (!staged) yardPortal = (firstPortal + offset + 1) % ports.length;
         return true;
       }
       return false;
@@ -2410,7 +2428,17 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
   }
   const hordeBotTarget = (entity: Entity, team: ObjectiveTeam): BotDestination | null => {
     if (team === 'bravo') {
-      if (yard) return { ...BRICK_YARD_BASE, mission: 'hunt' };
+      if (yard) {
+        if (entity.yardEncounter === 'roadblock') return { ...YARD_ROADBLOCK.guardPost, mission: 'assault' };
+        if (entity.yardEncounter === 'flanker' && !entity.yardFlankEntered) {
+          const corner = YARD_ROADBLOCK.flankerCorner;
+          if (squaredDistance(entity, corner.x, corner.z) > yard.roadblock.holdRadiusM ** 2) {
+            return { ...corner, mission: 'assault' };
+          }
+          entity.yardFlankEntered = true;
+        }
+        return { ...BRICK_YARD_BASE, mission: 'hunt' };
+      }
       refreshHunts();
       let plan = huntPlan.get(entity.id);
       if (!plan) { huntPlanAt = -Infinity; refreshHunts(); plan = huntPlan.get(entity.id); } // a fresh arrival or convert
@@ -2471,7 +2499,8 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     if (!point) return null;
     const radiusM = point.mission === 'recover' ? 3 : objective === 'zone_control' || id === 'frontline_assault' ? ZONE_RADIUS_M
       : id === 'capture_the_flag' ? 20 : id === 'turbo_ball' ? 15 : point.mission === 'hunt' ? 12 : 25;
-    return { ...point, radiusM };
+    const yardHold = yard && entity.yardEncounter && point.mission === 'assault' ? yard.roadblock.holdRadiusM : radiusM;
+    return { ...point, radiusM: yardHold };
   };
   const botTarget = (entity: Entity): BotDestination | null => {
     if (entity.modeActive === false || entity.combat.destroyed) return null;
@@ -2552,6 +2581,13 @@ export function createMatchModeController<Entity extends MatchModeEntity>({
     ruleset,
     state,
     usesElimination: id === 'standard' || id === 'realistic',
+    recordYardShot(entityId) {
+      if (!yard || yardRoadblockFired || yardRoadblock?.id !== entityId) return;
+      yardRoadblockFired = true;
+      if (yard.enemies[yardArrivals]?.encounter === 'flanker') {
+        nextTrickleAtS = placementTimeS + yard.roadblock.flankerDelayS;
+      }
+    },
     recordYardImpact(timeS = placementTimeS) {
       if (yard && state.horde && timeS >= (state.horde.yardFortifiedUntilS ?? 0)) state.horde.yardBaseLost = true;
     },

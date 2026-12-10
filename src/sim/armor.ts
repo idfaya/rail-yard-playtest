@@ -256,6 +256,7 @@ interface RawArmorIntersection {
   kind: 'plate' | 'module' | 'crew';
   plate?: ArmorPlate;
   module?: ModuleId;
+  ammoRackIndex?: number;
   crew?: string;
   impactAngleDeg?: number;
   collisionFace?: ArmorCollisionFace;
@@ -1328,7 +1329,7 @@ function traceModuleVolumes(
     if (splitAmmoRacks && volume.module === 'ammoRack') {
       for (const shape of blastModuleShapes(volume)) {
         const index = ammoRackIndex++;
-        const isShape = 'kind' in shape;
+        const isShape = shape.kind !== undefined;
         const t = isShape ? intersectVolumeShape(frame, shape) : intersectAABB(frame, shape.min, shape.max);
         if (t < 0 || !Number.isFinite(t)) continue;
         const tExit = isShape ? _shapeExitT : _aabbExitT;

@@ -5,6 +5,7 @@ import type { FleetTankSpec } from '../vehicles/specContracts.ts';
 export function brickYardCombatSpec(
   spec: FleetTankSpec,
   yard: NonNullable<MatchRuleset['yardDefense']>,
+  roadblock = false,
 ): FleetTankSpec {
   if (spec.id !== 'm48a5_patton') return spec;
 
@@ -15,7 +16,10 @@ export function brickYardCombatSpec(
     if (plate.kind !== 'main' || !values) return;
     const [thickness, materialFactor] = values;
     plate.physicalMm = thickness;
-    plate.keMm = plate.ceMm = Math.round(thickness * materialFactor);
+    const normalMm = Math.round(thickness * materialFactor);
+    const reinforcement = roadblock ? yard.roadblock.armor[plate.name] : undefined;
+    plate.keMm = reinforcement?.[0] ?? normalMm;
+    plate.ceMm = reinforcement?.[1] ?? normalMm;
   };
 
   for (const plate of [...armor.hullPlates, ...armor.turretPlates]) tunePlate(plate);

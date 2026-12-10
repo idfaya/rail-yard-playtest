@@ -6,6 +6,7 @@ import { createCombatState, resolveHeBurst, resolveShellHit, startPostShotReload
 import { consumeAmmunition, replenishAmmunition, roundsInAmmoRack } from './ammunition.ts';
 import { tankPoseFromState, traceTank } from './armor.ts';
 import { brickYardCombatSpec } from './brickYardCombatSpec.ts';
+import { YARD_ROADBLOCK, planYardRoute } from './brickYardLayout.ts';
 import { ensureAuthorityFleet } from '../vehicles/authorityFleet.ts';
 import { getSpec } from '../vehicles/specs.ts';
 import { createShell } from './ballistics.ts';
@@ -64,6 +65,42 @@ assert.equal(kills, 20);
 assert.deepEqual([...spawnedRoles].sort(), ['guard', 'gunner', 'patrol', 'runner']);
 assert.deepEqual([...spawned].sort((a, b) => a - b), [.70, .78, .88, 1.45]);
 assert.equal(mode.step(1 / 60, time).result, 'alpha');
+
+const roadblock = battle();
+let encounterAt = 0;
+let guard;
+for (; encounterAt < 40 && !guard; encounterAt++) {
+  for (const enemy of roadblock.enemies.filter(e => e.modeActive && !e.combat.destroyed)) {
+    enemy.combat.hp = 0;
+    enemy.combat.destroyed = true;
+  }
+  roadblock.mode.step(1 / 60, encounterAt);
+  guard = roadblock.enemies.find(enemy => enemy.modeActive && enemy.yardEncounter === 'roadblock');
+}
+assert.ok(guard);
+assert.equal(roadblock.mode.state.horde.queued, 15, 'the roadblock is the fifth arrival');
+assert.deepEqual([guard.state.pos.x, guard.state.pos.z], [YARD_ROADBLOCK.guardArrival.x, YARD_ROADBLOCK.guardArrival.z]);
+assert.deepEqual(roadblock.mode.botTarget(guard), { ...YARD_ROADBLOCK.guardPost, mission: 'assault' });
+roadblock.mode.recordYardShot('other-tank');
+roadblock.mode.step(1 / 60, encounterAt + 5);
+assert.equal(roadblock.mode.state.horde.queued, 15, 'another shot does not release the flank');
+roadblock.mode.recordYardShot(guard.id);
+roadblock.mode.step(1 / 60, encounterAt + 5 + yard.roadblock.flankerDelayS - 0.1);
+assert.equal(roadblock.mode.state.horde.queued, 15);
+roadblock.mode.step(1 / 60, encounterAt + 5 + yard.roadblock.flankerDelayS);
+const flanker = roadblock.enemies.find(enemy => enemy.modeActive && enemy.yardEncounter === 'flanker');
+assert.ok(flanker);
+assert.deepEqual([flanker.state.pos.x, flanker.state.pos.z], [YARD_ROADBLOCK.flankerArrival.x, YARD_ROADBLOCK.flankerArrival.z]);
+assert.deepEqual(roadblock.mode.botTarget(flanker), { ...YARD_ROADBLOCK.flankerCorner, mission: 'assault' });
+flanker.state.pos.set(YARD_ROADBLOCK.flankerCorner.x, 0, YARD_ROADBLOCK.flankerCorner.z);
+assert.equal(roadblock.mode.botTarget(flanker).mission, 'hunt');
+assert.equal(flanker.yardFlankEntered, true);
+for (const [start, goal] of [
+  [YARD_ROADBLOCK.guardArrival, YARD_ROADBLOCK.guardPost],
+  [YARD_ROADBLOCK.flankerArrival, YARD_ROADBLOCK.flankerCorner],
+]) {
+  assert.deepEqual(planYardRoute(start, goal, () => false).at(-1), [goal.x, goal.z]);
+}
 
 const supplies = battle();
 const shownRoles = new Set();
@@ -329,6 +366,11 @@ function frontHeatHit(tank) {
 }
 assert.equal(frontHeatHit(fleetPatton).kind, 'pen');
 assert.equal(frontHeatHit(yardPatton).kind, 'nonpen');
+const guardPatton = brickYardCombatSpec(fleetPatton, yard, true);
+assert.equal(frontTrace(guardPatton, 1.25).find(hit => hit.kind === 'plate').plate.keMm, 94);
+assert.equal(frontTrace(guardPatton, 2.1).find(hit => hit.kind === 'plate').plate.keMm, yard.roadblock.armor.mantlet[0]);
+assert.equal(frontTrace(yardPatton, 2.1).find(hit => hit.kind === 'plate').plate.keMm, 143);
+
 
 const rack = makeTarget();
 const lethal = impact(rack, 35, 'ammoRack', 25);
@@ -430,4 +472,4 @@ startPostShotReload(ammunition.combat, spec);
 assert.equal(ammunition.combat.reload.t, spec.gun.reloadS);
 assert.equal(consumeAmmunition(ammunition.combat, 0), true);
 assert.equal(consumeAmmunition(ammunition.combat, 0), false);
-console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor, independent module and crew durability, rack occupancy, calibrated Patton armor and penetration, finite ammo and regular reload');
+console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor, independent module and crew durability, rack occupancy, calibrated armor, mid-lane guard and released side lane, finite ammo and regular reload');

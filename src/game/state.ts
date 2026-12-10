@@ -128,7 +128,7 @@ import {
   loadEquipment as loadEquipmentCatalog, applyEquipmentToCombat, defaultLoadoutFor,
 } from './equipment.ts';
 import { mulberry32 } from './stateCore.ts';
-import { YARD_DEPLOYMENT, YARD_HQ, planYardRoute } from '../sim/brickYardLayout.ts';
+import { YARD_DEPLOYMENT, YARD_HQ, YARD_ROADBLOCK, planYardRoute } from '../sim/brickYardLayout.ts';
 import { createMatchModeController, normalizeGameMode } from '../sim/matchModes.ts';
 import { brickYardCombatSpec } from '../sim/brickYardCombatSpec.ts';
 import { classifyShellSurface, shellHitsWater } from '../sim/shellSurface.ts';
@@ -305,6 +305,8 @@ type SoloPooledEntity = Omit<RosterEntity,
     _ramKeep?: number;
     _modeTargetX?: number;
     _modeTargetZ?: number;
+    yardEncounter?: 'roadblock' | 'flanker';
+    yardFlankEntered?: boolean;
     _reloadEvent?: ReloadPresentationEvent;
     _repairedModules?: string[];
     /** Proving ground: the mark this target hull stands on (null for every other seat) and its patrol direction. */
@@ -1346,10 +1348,13 @@ export function setupBattle(
   game.teamNations = rosterPlan.national === 'random' ? { teamNations: 'random', allied: null, enemy: null, notes: [] } : null;
   const national = !game.ruleset.yardDefense && rosterPlan.national && rosterPlan.national !== 'random' && !soloDebugFlags()?.forceRoster?.length
     ? pickNationalBattle(game, playerSpecId, game.battleCount, rosterPlan.national) : null;
+  let yardSpecs: { standard: SoloEntity['spec']; roadblock: SoloEntity['spec'] } | null = null;
   if (game.ruleset.yardDefense) {
     game.tanks = pickBrickYardParticipants(game, playerSpecId, game.ruleset.enemies ?? 0) as SoloEntity[];
-    const yardSpec = brickYardCombatSpec(game.tanks[0].spec, game.ruleset.yardDefense);
-    for (const entity of game.tanks) entity.spec = yardSpec;
+    const base = game.tanks[0].spec;
+    const standard = brickYardCombatSpec(base, game.ruleset.yardDefense);
+    yardSpecs = { standard, roadblock: brickYardCombatSpec(base, game.ruleset.yardDefense, true) };
+    for (const entity of game.tanks) entity.spec = standard;
   } else if (national) {
     game.tanks = national.participants as SoloEntity[];
     game._nationalAllyIds = new Set(national.allies.map((entity) => entity.id));
@@ -1538,6 +1543,7 @@ export function setupBattle(
       modeEntity.visual?.setVisible(active);
     },
     revive(ent: SoloEntity, spawn: MatchModeSpawn, healthScale: number) {
+      if (yardSpecs) ent.spec = ent.yardEncounter === 'roadblock' ? yardSpecs.roadblock : yardSpecs.standard;
       _spawnPos.set(spawn.x, world.heightField.getHeightAt(spawn.x, spawn.z), spawn.z);
       ent.state = createTankState(ent.spec, _spawnPos, spawn.yaw);
       ent.combat = createCombatState(ent.spec);
@@ -2204,6 +2210,7 @@ function tryFire(
   // ... only where the entity really refills (the AC-130's escorts never do: sim/matchRuleset rulesetUnlimitedFor)
   if (rulesetUnlimitedFor(game.ruleset, entity)) refillUnlimitedAmmunition(game.ruleset, entity.combat, firedSlot);
   game.shells.push(shell);
+  if (entity.yardEncounter === 'roadblock') game.matchModeController?.recordYardShot(entity.id);
   const recoilScale = shotRecoilScale(entity.spec, shellSpec);
   if (!isGunship(entity)) applyShotFeedback(entity, shellSpec, muzzleIndex, recoilScale, rig);
   emitShellFired(game, entity, shell, shellSpec, muzzleIndex, recoilScale, bus);
@@ -2660,6 +2667,18 @@ function stepBotControllers(game: SoloGameState): void {
   for (const entity of game.tanks) {
     if (entity.modeActive !== false && entity.aiCtl && !entity.combat.destroyed) {
       entity.aiCtl.update(SIM_DT, game.timeS);
+      if (entity.yardEncounter === 'roadblock' && game.ruleset.yardDefense) {
+        const { guardPost } = YARD_ROADBLOCK;
+        const range = game.ruleset.yardDefense.roadblock.holdRadiusM;
+        if (Math.hypot(entity.state.pos.x - guardPost.x, entity.state.pos.z - guardPost.z) <= range) {
+          const turn = Math.atan2(Math.sin(guardPost.yaw - entity.state.yaw), Math.cos(guardPost.yaw - entity.state.yaw));
+          entity.input.throttle = 0;
+          entity.input.steer = Math.abs(turn) > 0.08 ? Math.sign(turn) : 0;
+          entity.input.brake = entity.input.steer === 0;
+        } else {
+          entity.input.fire = false;
+        }
+      }
     } else if (proving && entity._provingMark && entity.modeActive !== false && !entity.combat.destroyed) {
       driveProvingTarget(entity, proving);
     }
@@ -2676,7 +2695,8 @@ function aimYardBotsAtBase(game: SoloGameState, world: SoloWorld): void {
   const range = game.ruleset.yardDefense!.baseAimRangeM;
   yardBaseAim.set(YARD_HQ.x, world.heightField.getHeightAt(YARD_HQ.x, YARD_HQ.z) + .7, YARD_HQ.z);
   for (const bot of game.tanks) {
-    if (bot.team !== 'enemy' || !bot.aiCtl || bot.modeActive === false || bot.combat.destroyed || bot.input.fire || !bot.visual) continue;
+    if (bot.team !== 'enemy' || !bot.aiCtl || bot.modeActive === false || bot.combat.destroyed || bot.input.fire || !bot.visual
+        || bot.yardEncounter === 'roadblock' || (bot.yardEncounter === 'flanker' && !bot.yardFlankEntered)) continue;
     if (bot.state.pos.distanceToSquared(yardBaseAim) > range * range) continue;
     bot.visual.gunMuzzleWorld(yardMuzzle);
     const player = game.player;

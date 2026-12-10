@@ -1128,6 +1128,12 @@ export interface MatchRuleset {
     headquartersFortifyS: number;
     enemies: readonly YardEnemyProfile[];
     pattonGunnery: YardPattonGunnery;
+    roadblock: {
+      holdRadiusM: number;
+      releaseAfterS: number;
+      flankerDelayS: number;
+      armor: Readonly<Record<string, readonly [keMm: number, ceMm: number]>>;
+    };
   };
   /** Enemy country id under MONO-NATION (null = AUTO, or the operation decides); RANDOM ignores it. */
   readonly enemyNation: string | null;
@@ -1706,6 +1712,7 @@ export interface YardEnemyProfile {
   readonly speed: number;
   readonly reloadScale: number;
   readonly supply?: YardSupply;
+  readonly encounter?: 'roadblock' | 'flanker';
 }
 
 type YardAmmoCalibration = {
@@ -1753,8 +1760,8 @@ const yardRunner = Object.freeze({ role: 'runner', speed: 1.45, reloadScale: 1 }
 const yardGunner = Object.freeze({ role: 'gunner', speed: .88, reloadScale: .8 } as const);
 const yardGuard = Object.freeze({ role: 'guard', speed: .70, reloadScale: 1.12 } as const);
 const yardEnemies: readonly YardEnemyProfile[] = Object.freeze([
-  yardPatrol, yardPatrol, yardRunner, { ...yardPatrol, supply: 'ammo' }, yardGunner,
-  yardPatrol, yardRunner, { ...yardPatrol, supply: 'fortify' }, yardGuard, yardGunner,
+  yardPatrol, yardPatrol, yardRunner, { ...yardPatrol, supply: 'ammo' }, { ...yardGuard, encounter: 'roadblock' },
+  { ...yardRunner, encounter: 'flanker' }, yardPatrol, { ...yardPatrol, supply: 'fortify' }, yardGunner, yardGunner,
   yardPatrol, yardRunner, { ...yardGunner, supply: 'ammo' }, yardPatrol, yardGuard,
   yardRunner, { ...yardPatrol, supply: 'fortify' }, yardGunner, yardGuard, yardRunner,
 ]);
@@ -1777,6 +1784,12 @@ export function brickYardRuleset(): MatchRuleset {
       lives: 3, openingEnemies: 2, fieldRepairS: 12, crewHitPoints: 100, spawnShieldS: 3.2, playableHalfExtentM: YARD_BOARD_HALF_M, breachRadiusM: 7,
       baseAimRangeM: 42, directAmmoRackDetonation: true, ammoCacheFraction: .12, headquartersFortifyS: 18,
       enemies: yardEnemies, pattonGunnery: yardPattonGunnery,
+      roadblock: {
+        holdRadiusM: 4,
+        releaseAfterS: 22, flankerDelayS: 1,
+        // Additional protection for the visible reinforced plates on this encounter's guard.
+        armor: { upper_glacis: [175, 185], turret_cheek_L: [305, 310], turret_cheek_R: [305, 310], mantlet: [350, 355] } as const,
+      },
     }),
     horde: Object.freeze({
       ...horde, waveSize: yardEnemies.length, waveStep: 0, waveCurve: 0, maxAlive: 3,
