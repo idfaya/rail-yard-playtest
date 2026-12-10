@@ -246,7 +246,7 @@ export function createBattleResultPresentationRuntime({
     yardReplayVeiled = false;
     veilHud(false);
     rig.release();
-    rig.startDeathCam?.();
+    if (game.player?.combat?.destroyed) rig.startDeathCam?.();
   };
 
   const update = (): void => {

@@ -980,6 +980,15 @@ export function createCameraRig(
 
   function solveDeathCamera(player: CameraEntity, dt: number): boolean {
     if (!death) return false;
+    if (!isWreck(player)) {
+      // Respawn can move the live tank across the map and happens without a phase change.
+      death = null;
+      pivotInitialized = false;
+      aimYaw = player.state.yaw;
+      aimPitch = CHASE_PITCH_RAD;
+      aimTouched = false;
+      return false;
+    }
     applyLens(0);
     camera.userData.scoped = false;
     death.az += 0.22 * dt;

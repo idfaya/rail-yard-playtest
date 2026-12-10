@@ -1305,6 +1305,31 @@ body.cot-touch-layout .cot-kc-skip .cot-c-kbd{display:none;}
 .cot-kc-dmg .ico{color:var(--kc-amber);}
 .cot-kc-leader{position:absolute;z-index:7;inset:0;width:100%;height:100%;overflow:visible;}
 .cot-kc-flash{z-index:12;}
+
+/* The phone replay leaves the tank and shot path clear. Keep the exit and
+   the killer's name in the safe-area margins. */
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade
+  :is(.cot-kc-bart,.cot-kc-barb,.cot-kc-grade,.cot-kc-veil,.cot-kc-flash,.cot-kc-annot){
+  display:none;
+}
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade .cot-kc-title{
+  top:max(8px,env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));
+  min-width:0;max-width:62vw;padding:6px 8px;text-align:left;
+  background:var(--hud-plate);border:0;border-radius:4px;transform:none!important;
+}
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade .cot-kc-title .t{font-size:12px;letter-spacing:.08em;}
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade .cot-kc-title::before,
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade .cot-kc-title::after{display:none;}
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade .cot-kc-skip{
+  top:max(6px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));bottom:auto;
+}
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade .cot-kc-killer{
+  left:max(8px,env(safe-area-inset-left));right:auto;bottom:max(8px,env(safe-area-inset-bottom));
+  width:max-content;max-width:65vw;padding:5px 8px;border:0;border-radius:4px;
+  background:var(--hud-plate);box-shadow:none;
+}
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade .cot-kc-killer :is(.kk,.rows,.sil,.nm i){display:none;}
+body.cot-yard-preview.cot-touch-layout .cot-kc.grade .cot-kc-killer .nm{margin:0;font-size:12px;}
 @media (prefers-reduced-motion:reduce){
   .cot-kc .cot-kc-bart,.cot-kc .cot-kc-barb{transform:none!important;}
   .cot-kc .cot-kc-title{transform:translate(-50%,0)!important;}
@@ -5525,6 +5550,9 @@ export function createKillCam(deps: KillcamDeps) {
     d.leader.textContent = '';
     populateKillerCard(d, context.event);
     pb.labels.length = 0;
+    // The yard's death replay shows damage on the 3D model itself.
+    if (pb.isDeathView && import.meta.env?.VITE_BRICK_YARD_PREVIEW === '1') return;
+
     addXrayModuleLabels(d, context);
     addXrayCrewLabels(d, context);
     addXrayEntryPlateLabel(d, context.event);
@@ -5670,6 +5698,10 @@ export function createKillCam(deps: KillcamDeps) {
     label.left = label.ax - label.lw * 0.5;
     label.below = !label.big && !label.micro && label.ay > victimCenterY + 6;
     label.top = labelDesiredTop(label);
+  }
+
+  function compactTouchDeathReplay(): boolean {
+    return pb.isDeathView && document.body.matches('.cot-yard-preview.cot-touch-layout');
   }
 
   function projectXrayLabelAnchors(
@@ -5909,6 +5941,8 @@ export function createKillCam(deps: KillcamDeps) {
     const width = window.innerWidth;
     const height = window.innerHeight;
     const victimCenterY = projectXrayFocus(height);
+    if (!pb.labels.length) return;
+
     const obstacleLayout = projectXrayObstacles(width, height);
     projectXrayLabelAnchors(width, height, victimCenterY, obstacleLayout.anchors);
     separateInitialXrayRows();
@@ -5963,6 +5997,11 @@ export function createKillCam(deps: KillcamDeps) {
    */
   function beginExit() {
     if (!pb || pb.phase === 'exit') return;
+    if (pb.liveBattle && compactTouchDeathReplay()) {
+      // The live countdown already marks the transition; return the picture at once.
+      teardown(true);
+      return;
+    }
     pb.phase = 'exit';
     pb.exitWallMs = performance.now();
     const d = ensureDom();

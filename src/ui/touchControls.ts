@@ -728,6 +728,7 @@ export function createTouchControls({
   const releaseClimb=()=>input.releaseVirtual('handbrake');
   climb.addEventListener('pointerup',releaseClimb);climb.addEventListener('pointercancel',releaseClimb);climb.addEventListener('lostpointercapture',releaseClimb);
   const releaseAllTouch = (): void => { cancelFireGesture(); resetMove(); releaseClimb(); };
+  bus.on('killcam:begin', releaseAllTouch);
   window.addEventListener('blur', releaseAllTouch);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) releaseAllTouch();
