@@ -1,1 +1,0 @@
-export{t as worldBuildConfig}from"./worldBuildConfig-od6ds11k.js";
