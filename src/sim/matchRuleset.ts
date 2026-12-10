@@ -1743,7 +1743,7 @@ const yardPattonGunnery: YardPattonGunnery = {
     turret_roof: [25, 1],
   },
   rounds: {
-    APFSDS: { pen100Mm: 428, pen1000Mm: 411, pen2000Mm: 391 },
+    APFSDS: { name: 'DM23 APFSDS', pen100Mm: 336, pen1000Mm: 323, pen2000Mm: 307 },
     HEAT: { name: 'DM12 HEAT-FS', pen100Mm: 400, pen1000Mm: 400, pen2000Mm: 400 },
   },
 };

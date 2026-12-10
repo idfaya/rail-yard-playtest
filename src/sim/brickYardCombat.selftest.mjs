@@ -294,7 +294,10 @@ assert.equal(blastImpact(35, 'transmission', 'HESH').event.crewOverpressure, und
 await ensureAuthorityFleet(['m48a5_patton']);
 const fleetPatton = getSpec('m48a5_patton');
 const yardPatton = brickYardCombatSpec(fleetPatton, yard);
-assert.deepEqual(yardPatton.gun.shells.map(shell => shell.pen100Mm), [428, 400, 45]);
+assert.deepEqual(yardPatton.gun.shells.map(shell => shell.pen100Mm), [336, 400, 45]);
+const yardSabot = yardPatton.gun.shells[0];
+assert.deepEqual([yardSabot.name, yardSabot.pen1000Mm, yardSabot.pen2000Mm], ['DM23 APFSDS', 323, 307]);
+assert.equal(yardSabot.velocityMps, fleetPatton.gun.shells[0].velocityMps);
 assert.deepEqual(fleetPatton.gun.shells.map(shell => shell.pen100Mm), [580, 520, 45]);
 assert.deepEqual(yardPatton.armor.gunBarrel, fleetPatton.armor.gunBarrel);
 
