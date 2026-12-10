@@ -116,6 +116,26 @@ export function totalAmmunition(
     : 0;
 }
 
+interface RackAmmunitionState extends AmmunitionState {
+  gunReload?: { kind: string };
+  reload?: { kind: string };
+}
+
+export function roundsInAmmoRack(state: RackAmmunitionState, index: number, rackCount: number): number {
+  if (!Number.isInteger(index) || index < 0 || index >= rackCount) return 0;
+  const total = totalAmmunition(state);
+  // The inventory includes the chambered shot. While reloading, every
+  // remaining round is still in storage.
+  const ready = (state.gunReload ?? state.reload)?.kind === 'ready';
+  const stored = Math.max(0, total - Number(ready));
+  const capacity = totalAmmunitionCapacity(state);
+  const perRack = Math.floor(capacity / rackCount);
+  const remainder = capacity % rackCount;
+  // Fill in authored order and consume from the last occupied rack.
+  const before = index * perRack + Math.min(index, remainder);
+  return Math.max(0, Math.min(perRack + Number(index < remainder), stored - before));
+}
+
 export function totalAmmunitionCapacity(
   state: Partial<AmmunitionState> | null | undefined,
 ): number {

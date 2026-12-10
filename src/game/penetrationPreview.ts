@@ -33,10 +33,14 @@ export function capturePenetrationPreview(
   const direction = new Vector3().fromArray(event.localDir);
   const delta = new Vector3();
   const damage = new Map(event.modulesHit.map(hit => [hit.module as string, hit.newState]));
+  const damagedRacks = new Map(event.modulesHit.filter(hit => hit.ammoRackIndex !== undefined)
+    .map(hit => [hit.ammoRackIndex, hit.newState]));
   const casualties = new Set(event.crewHit);
   const markers = new Map<string, { marker: PenetrationPreview['markers'][number]; distance: number }>();
   for (const target of blastTargets(tankPoseFromState(state), armor)) {
-    const status = target.kind === 'module' ? damage.get(target.name)
+    const indexedRack = target.ammoRackIndex !== undefined && damagedRacks.size > 0;
+    const status = target.kind === 'module'
+      ? indexedRack ? damagedRacks.get(target.ammoRackIndex) : damage.get(target.name)
       : casualties.has(target.name) ? 'red'
       : event.crewWounded?.includes(target.name) ? 'yellow' : undefined;
     if (target.kind === 'module' && !status && !internalModules.has(target.name)) continue;
@@ -44,7 +48,7 @@ export function capturePenetrationPreview(
     delta.copy(point).sub(entry);
     const along = Math.max(0, delta.dot(direction));
     const distance = delta.addScaledVector(direction, -along).lengthSq();
-    const key = `${target.kind}:${target.name}`;
+    const key = indexedRack ? `ammoRack:${target.ammoRackIndex}` : `${target.kind}:${target.name}`;
     if ((markers.get(key)?.distance ?? Infinity) <= distance) continue;
 
     markers.set(key, {

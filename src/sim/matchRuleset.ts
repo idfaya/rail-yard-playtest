@@ -8,6 +8,7 @@ import { YARD_BOARD_HALF_M, YARD_HQ } from './brickYardLayout.ts';
 // rules without a wire change. Everything that reads a rule reads it from here — the mode
 // controller, setupBattle, movement (gravity, speed), ballistics (shell gravity), damage (hit
 // points lost), ammunition and equipment at spawn, and the play-menu rule cards.
+import type { CombatState } from './damage.ts';
 import type { GameModeId } from './matchModes.ts';
 import { shell } from './shellSpec.ts';
 import type { DestructionRules } from './destructionEvents.ts';
@@ -2079,7 +2080,7 @@ export function rulesetReloadMultiplier(ruleset: MatchRuleset): number {
 }
 
 /** Structural view of the combat state a ruleset stamps (damage.ts CombatState and the authority's share it). */
-interface RulesetCombatState {
+interface RulesetCombatState extends Partial<Pick<CombatState, 'ammoRackCount' | 'ammoRackBins' | 'modules'>> {
   hp: number;
   maxHp: number;
   ammo: number[];
@@ -2119,7 +2120,10 @@ export function applyRulesetToCombat(
   combat.modeDamageTakenScale = ruleset.damageScale;
   combat.modeCriticalDamage = ruleset.criticalDamage;
   combat.modeModuleOnlyDamage = !!ruleset.moduleOnlyDamage;
-  if (ruleset.yardDefense?.directAmmoRackDetonation) combat.modeDirectAmmoRackDetonation = true;
+  combat.modeDirectAmmoRackDetonation = !!ruleset.yardDefense?.directAmmoRackDetonation;
+  const ammoRack = combat.modules?.ammoRack;
+  combat.ammoRackBins = combat.modeDirectAmmoRackDetonation && ammoRack
+    ? Array.from({ length: combat.ammoRackCount || 1 }, () => ({ ...ammoRack })) : undefined;
   if (ruleset.yardDefense) {
     const { fieldRepairS, crewHitPoints } = ruleset.yardDefense;
     combat.modeFieldRepairS = fieldRepairS;

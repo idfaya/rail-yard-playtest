@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { createMatchModeController } from './matchModes.ts';
 import { applyRulesetToCombat, brickYardRuleset, rulesetUnlimitedFor } from './matchRuleset.ts';
-import { createCombatState, resolveHeBurst, resolveShellHit, startPostShotReload, tickModuleRepairs } from './damage.ts';
-import { consumeAmmunition } from './ammunition.ts';
+import { createCombatState, resolveHeBurst, resolveShellHit, startPostShotReload, tickFire, tickModuleRepairs } from './damage.ts';
+import { consumeAmmunition, replenishAmmunition, roundsInAmmoRack } from './ammunition.ts';
+import { tankPoseFromState, traceTank } from './armor.ts';
 import { createShell } from './ballistics.ts';
 import { capturePenetrationPreview } from '../game/penetrationPreview.ts';
 import { penetrationCameraOffset } from '../ui/penetrationCutaway.ts';
@@ -131,20 +132,22 @@ assert.equal(hq.mode.step(1 / 60, 4).result, 'bravo');
 const round = { type: 'AP', name: 'Test round', caliberMm: 100, velocityMps: 900,
   pen100Mm: 200, pen1000Mm: 200, dmg: 450, moduleDmg: 300, count: 2 };
 const spec = { hp: 1200, gun: { reloadS: 7, shells: [round] }, armor: { turretPivot: [0, 0, 0] } };
-const makeTarget = () => {
-  const combat = createCombatState(spec);
-  applyRulesetToCombat(combat, spec.gun.shells, ruleset);
+const makeTarget = (targetSpec = spec) => {
+  const combat = createCombatState(targetSpec);
+  applyRulesetToCombat(combat, targetSpec.gun.shells, ruleset);
   const state = { pos: new Vector3(), yaw: 0, visualPitch: 0, visualRoll: 0, turretYaw: 0, gunPitch: 0 };
-  return { id: 'target', combat, spec, state };
+  return { id: 'target', combat, spec: targetSpec, state };
 };
 function impact(target, thicknessMm, component, moduleDmg = round.moduleDmg, type = round.type) {
   const shot = createShell({ ...round, moduleDmg, type }, 'player', true, new Vector3(0, 1, -5), new Vector3(0, 0, 1), 1);
   shot.pos.set(0, 1, 1);
   const plate = { kind: 'main', name: 'test_plate', physicalMm: thicknessMm, keMm: thicknessMm, ceMm: thicknessMm };
   const hits = [{ kind: 'plate', point: new Vector3(0, 1, -1), normal: new Vector3(0, 0, -1), impactAngleDeg: 0, t: 2 / 3, plate }];
-  if (component) hits.push({ point: new Vector3(0, 1, -.5), t: .75,
-    ...(typeof component === 'string' ? { kind: 'module', module: component } : { kind: 'crew', ...component }),
-  });
+  for (const [index, contact] of (Array.isArray(component) ? component : component ? [component] : []).entries()) {
+    hits.push({ point: new Vector3(0, 1, -.5 + index * .1), t: .75 + index * .015,
+      ...(typeof contact === 'string' ? { kind: 'module', module: contact } : { kind: 'crew', ...contact }),
+    });
+  }
   return resolveShellHit(shot, target, hits, () => .5);
 }
 
@@ -291,6 +294,70 @@ assert.equal(lethal.ammoRacked, true);
 assert.equal(lethal.destroyed, true);
 assert.equal(rack.combat.hp, 0);
 
+const rackSpec = {
+  ...spec,
+  gun: { ...spec.gun, shells: [{ ...round, count: 10 }] },
+  armor: { ...spec.armor, modules: [{
+    module: 'ammoRack', min: [-1, .75, -1], max: [1, 1.25, 1],
+    parts: [-.7, -.1, .5].map(z => ({ min: [-.2, .8, z], max: [.2, 1.2, z + .2] })),
+  }] },
+};
+const rackContact = ammoRackIndex => ({ kind: 'module', module: 'ammoRack', ammoRackIndex });
+const rackRounds = combat => combat.ammoRackBins.map((_, index, bins) => roundsInAmmoRack(combat, index, bins.length));
+const drained = makeTarget(rackSpec);
+const rackTrace = traceTank(new Vector3(0, 1, -2), new Vector3(0, 1, 2),
+  tankPoseFromState(drained.state), rackSpec.armor, drained.combat.eraSpent, false, true);
+assert.deepEqual(rackTrace.map(hit => hit.ammoRackIndex), [0, 1, 2]);
+// These hand-authored trace contacts isolate direct damage from the fragment sweep.
+drained.spec = { ...rackSpec, armor: spec.armor };
+assert.deepEqual(rackRounds(drained.combat), [4, 3, 2]);
+for (let count = 0; count < 5; count++) assert.equal(consumeAmmunition(drained.combat, 0), true);
+assert.deepEqual(rackRounds(drained.combat), [4, 0, 0]);
+const emptyRackHit = impact(drained, 35, [rackContact(2), { crew: 'driver' }], 105, 'APFSDS');
+assert.equal(emptyRackHit.ammoRacked, false);
+assert.deepEqual(emptyRackHit.crewHit, ['driver']);
+assert.equal(drained.combat.ammoRackBins[2].state, 'ok');
+
+replenishAmmunition(drained.combat, .3);
+assert.deepEqual(rackRounds(drained.combat), [4, 3, 0]);
+const throughEmptyToLoaded = impact(drained, 35, [rackContact(2), rackContact(1)]);
+assert.equal(throughEmptyToLoaded.ammoRacked, true);
+assert.deepEqual(throughEmptyToLoaded.modulesHit.map(hit => hit.ammoRackIndex), [1]);
+
+const oneChambered = makeTarget(rackSpec);
+oneChambered.combat.ammo[0] = 1;
+assert.deepEqual(rackRounds(oneChambered.combat), [0, 0, 0]);
+assert.equal(impact(oneChambered, 35, rackContact(0)).ammoRacked, false);
+startPostShotReload(oneChambered.combat, rackSpec);
+assert.deepEqual(rackRounds(oneChambered.combat), [1, 0, 0]);
+assert.equal(impact(oneChambered, 35, rackContact(0)).ammoRacked, true);
+
+const fragmentRackSpec = {
+  ...rackSpec,
+  armor: { ...rackSpec.armor, modules: [{
+    module: 'ammoRack', min: [.15, .9, -.2], max: [4.2, 1.1, .2],
+    parts: [3, 4, .15].map(x => ({ min: [x, .9, -.2], max: [x + .2, 1.1, 0] })),
+  }] },
+};
+const emptyFragmentRack = makeTarget(fragmentRackSpec);
+emptyFragmentRack.combat.ammo[0] = 5;
+assert.equal(impact(emptyFragmentRack, 35).ammoRacked, false);
+assert.equal(emptyFragmentRack.combat.ammoRackBins[2].state, 'ok');
+const stockedFragmentRack = makeTarget(fragmentRackSpec);
+const fragmentRackImpact = impact(stockedFragmentRack, 35);
+assert.equal(fragmentRackImpact.ammoRacked, true);
+assert.deepEqual(fragmentRackImpact.modulesHit.map(hit => hit.ammoRackIndex), [2]);
+
+function burningTank(ammo) {
+  const target = makeTarget(rackSpec);
+  target.combat.ammo[0] = ammo;
+  target.combat.fire = { burning: true, ticksLeft: 20, tickTimer: 0 };
+  for (let tick = 0; tick < 14; tick++) tickFire(target, () => .99);
+  return target.combat;
+}
+assert.equal(burningTank(0).destroyed, false);
+assert.equal(burningTank(2).destroyed, true);
+
 const previewArmor = {
   turretPivot: [0, 0, 0],
   modules: [{ module: 'ammoRack', min: [-.5, .5, -.6], max: [.5, 1.5, 0] }],
@@ -321,4 +388,4 @@ startPostShotReload(ammunition.combat, spec);
 assert.equal(ammunition.combat.reload.t, spec.gun.reloadS);
 assert.equal(consumeAmmunition(ammunition.combat, 0), true);
 assert.equal(consumeAmmunition(ammunition.combat, 0), false);
-console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor, independent module and crew durability, finite ammo and regular reload');
+console.log('brickYardCombat.selftest: 20-tank queue, three lives, spawn shield, HQ, armor, independent module and crew durability, rack occupancy, finite ammo and regular reload');

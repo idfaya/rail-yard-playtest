@@ -26,7 +26,7 @@ import type {
   BallisticShellSpec,
   ShellEntity,
 } from './ballistics.ts';
-import { tankPoseFromState, traceTank, blastTargets } from './armor.ts';
+import { tankPoseFromState, traceTank, blastTargets, ammoRackCount } from './armor.ts';
 import type {
   AimArmorInfo as ArmorAimArmorInfo,
   ArmorCrewIntersection,
@@ -45,6 +45,7 @@ import {
   createAmmunitionState,
   firstAvailableAmmunitionSlot,
   hasAmmunition,
+  roundsInAmmoRack,
 } from './ammunition.ts';
 
 import * as detMath from './detMath.ts';
@@ -149,6 +150,8 @@ export interface CombatState {
   moduleRepairProgressKnown?: boolean;
   crew: Record<string, boolean>;
   crewHealth?: Record<string, { hp: number; maxHp: number }>;
+  ammoRackCount?: number;
+  ammoRackBins?: CombatModuleState[];
   fire: { burning: boolean; tickTimer: number; ticksLeft: number };
   eraSpent: Set<string>;
   reload: ReloadState;
@@ -240,7 +243,7 @@ export interface HitEvent {
   targetHpAfter: number;
   /** The hull points the target lost to this event, its points before less its points after (settleHullPoints). */
   hpRemoved: number;
-  modulesHit: Array<{ module: ModuleId; newState: ModuleStateName; dmg: number }>;
+  modulesHit: Array<{ module: ModuleId; newState: ModuleStateName; dmg: number; ammoRackIndex?: number }>;
   crewHit: string[];
   crewWounded?: string[];
   crewOverpressure?: string[];
@@ -570,6 +573,7 @@ export function createCombatState(spec: DamageTankSpec): CombatState {
     destroyed: false,
     auxiliary: createAuxiliaryState(spec),
     modules,
+    ammoRackCount: ammoRackCount(spec.armor),
     crew,
     fire: { burning: false, tickTimer: 0, ticksLeft: 0 },
     eraSpent: new Set(),
@@ -671,6 +675,14 @@ function refreshModuleState(m: CombatModuleState): ModuleStateName {
   return m.state;
 }
 
+function refreshAmmoRackSummary(combat: CombatState, bins: readonly CombatModuleState[]): void {
+  const summary = combat.modules.ammoRack;
+  if (!summary) return;
+  summary.hp = summary.maxHp;
+  for (const bin of bins) summary.hp = Math.min(summary.hp, bin.hp);
+  refreshModuleState(summary);
+}
+
 /**
  * Shared per-intersection module damage: damage-chance roll, moduleDmg roll,
  * then an engine-compartment fire roll. RNG order per module is fixed:
@@ -685,13 +697,22 @@ function rollModuleDamage(
   moduleName: ModuleId,
   weaponHousing = false,
   directPenetration = false,
+  ammoRackIndex?: number,
 ): { fireStarted: boolean; ammoRacked: boolean } {
   const res = { fireStarted: false, ammoRacked: false };
   // A salvo rack can have dozens of intersected tubes, walls and ready-round
   // volumes. Its damage chance is per projectile, never per mesh triangle.
   if (ctx.weaponModulesRolled?.has(moduleName)) return res;
   if (weaponHousing) (ctx.weaponModulesRolled ||= new Set()).add(moduleName);
-  const m = ctx.combat.modules[moduleName];
+  const bins = moduleName === 'ammoRack' ? ctx.combat.ammoRackBins : undefined;
+  let m = ctx.combat.modules[moduleName];
+  if (bins) {
+    const index = ammoRackIndex ?? (bins.length === 1 ? 0 : -1);
+    if (!roundsInAmmoRack(ctx.combat, index, bins.length)) return res;
+    if (ctx.modulesHit.some(hit => hit.ammoRackIndex === index)) return res;
+    ammoRackIndex = index;
+    m = bins[index];
+  }
   if (!m) return res;
   const damageRoll = ctx.rng(); // always consumed — fixed order
   // RULESETS: a mode without consumables (Turbo Ball) never breaks a module or starts a fire; the
@@ -708,7 +729,10 @@ function rollModuleDamage(
   const newState = refreshModuleState(m);
   // dmg is ADDITIVE (killcam_shotinfo r2): the killcam renders the value the
   // sim actually applied instead of fabricating one from the caliber.
-  ctx.modulesHit.push({ module: moduleName, newState, dmg: Math.round(moduleDmg) });
+  ctx.modulesHit.push({ module: moduleName, newState, dmg: Math.round(moduleDmg),
+    ...(bins ? { ammoRackIndex } : {}),
+  });
+  if (bins) refreshAmmoRackSummary(ctx.combat, bins);
 
   if (moduleName === 'ammoRack' && newState === 'red') res.ammoRacked = true;
 
@@ -1078,7 +1102,7 @@ function processModuleTraceHit(
   const external = hit.external === true || hit.module === 'gun';
   if (external || resolution.hullPen) {
     const weapon = hit.module === 'roofGun' || resolution.target.spec.armor?.externalWeapons?.some(part => part.module === hit.module);
-    mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, weapon, resolution.hullPen && !external));
+    mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, weapon, resolution.hullPen && !external, hit.ammoRackIndex));
     if (resolution.hullPen && heavyCrewShield(hit)) resolution.crewPathScale *= 0.55;
   } else {
     resolution.straddlers.push(hit);
@@ -1196,7 +1220,7 @@ function flushStraddlers(resolution: LiveShellResolution, plateT: number): void 
     if (!((hit.tExit ?? -Infinity) > plateT)) continue;
     if (hit.kind === 'crew') processCrewTraceHit(resolution, hit);
     else {
-      mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, false, true));
+      mergeModuleOutcome(resolution.event, rollModuleDamage(resolution, hit.module, false, true, hit.ammoRackIndex));
       if (heavyCrewShield(hit)) resolution.crewPathScale *= 0.55;
     }
   }
@@ -1288,7 +1312,7 @@ function applySeamInternalDamage(
   combat.hp -= event.damage;
   for (const hit of resolution.hits) {
     if (hit.kind === 'module' && isInternalSeamHit(hit)) {
-      mergeModuleOutcome(event, rollModuleDamage(resolution, hit.module, false, true));
+      mergeModuleOutcome(event, rollModuleDamage(resolution, hit.module, false, true, hit.ammoRackIndex));
       continue;
     }
     // Other module hits have no crew key and are the same no-op in rollCrewHit.
@@ -1357,8 +1381,9 @@ function realisticFragments(resolution: LiveShellResolution): void {
     if (lateralSq > width * width) continue;
 
     if (box.kind === 'module') {
-      if (box.external || event.modulesHit.some(hit => hit.module === box.name)) continue;
-      mergeModuleOutcome(event, rollModuleDamage(resolution, box.name as ModuleId));
+      const indexedRack = box.name === 'ammoRack' && !!combat.ammoRackBins;
+      if (box.external || (!indexedRack && event.modulesHit.some(hit => hit.module === box.name))) continue;
+      mergeModuleOutcome(event, rollModuleDamage(resolution, box.name as ModuleId, false, false, box.ammoRackIndex));
       continue;
     }
     if (event.crewHit.includes(box.name) || event.crewWounded?.includes(box.name)) continue;
@@ -1619,12 +1644,14 @@ function rollHeBlastModule(
   rolled: Set<ModuleId>,
   moduleName: ModuleId,
   external: boolean,
+  ammoRackIndex?: number,
 ): void {
-  if (rolled.has(moduleName)) return;
+  const indexedRack = moduleName === 'ammoRack' && !!ctx.combat.ammoRackBins;
+  if (!indexedRack && rolled.has(moduleName)) return;
   rolled.add(moduleName);
   ctx.chanceScale = external ? 1 : 0.5;
   ctx.dmgScale = external ? 1 : 0.5;
-  mergeModuleOutcome(event, rollModuleDamage(ctx, moduleName));
+  mergeModuleOutcome(event, rollModuleDamage(ctx, moduleName, false, false, ammoRackIndex));
 }
 
 function sweepAuthoredHeBlast(
@@ -1640,7 +1667,7 @@ function sweepAuthoredHeBlast(
     if (box.point.distanceTo(center) > radiusM) continue;
     if (box.kind === 'module') {
       const moduleName = box.name as ModuleId;
-      rollHeBlastModule(ctx, event, rolled, moduleName, box.external || moduleName === 'gun');
+      rollHeBlastModule(ctx, event, rolled, moduleName, box.external || moduleName === 'gun', box.ammoRackIndex);
     } else {
       rollCrewHit(ctx, box.name, 'splash');
     }
@@ -1664,6 +1691,7 @@ function sweepFallbackHeBlast(
         rolled,
         hit.module,
         hit.external === true || hit.module === 'gun',
+        hit.ammoRackIndex,
       );
     } else if (hit.kind === 'crew') {
       rollCrewHit(ctx, hit.crew, 'splash');
@@ -1922,7 +1950,7 @@ function applyHePenetration(
     }
     if (hit.kind === 'module') {
       const before = event.modulesHit.length;
-      mergeModuleOutcome(event, rollModuleDamage(ctx, hit.module, false, !hit.external));
+      mergeModuleOutcome(event, rollModuleDamage(ctx, hit.module, false, !hit.external, hit.ammoRackIndex));
       if (pressurePathOpen && !hit.external && hit.impactFrame === plateHit.impactFrame
           && OVERPRESSURE_BREACH_MODULES.has(hit.module) && event.modulesHit.length > before) pressureBreach = true;
       continue;
@@ -2298,12 +2326,24 @@ export function tickFire(
   combat.hp = Math.max(0, combat.hp - damage);
 
   let ammoRacked = false;
-  for (const name of ['engine', 'fuelTank', 'ammoRack'] as const satisfies readonly ModuleId[]) {
+  const moduleDamage = FIRE_TICK_MODULE_DMG * (combat.modeModuleOnlyDamage ? 4 : 1);
+  const bins = combat.ammoRackBins;
+  for (const name of ['engine', 'fuelTank', 'ammoRack'] as const) {
+    if (bins && name === 'ammoRack') continue;
     const m = combat.modules[name];
     if (!m || m.hp <= 0) continue;
-    m.hp = Math.max(0, m.hp - FIRE_TICK_MODULE_DMG * (combat.modeModuleOnlyDamage ? 4 : 1));
+    m.hp = Math.max(0, m.hp - moduleDamage);
     const state = refreshModuleState(m);
     if (name === 'ammoRack' && state === 'red') ammoRacked = true;
+  }
+  if (bins) {
+    for (let index = 0; index < bins.length; index++) {
+      if (!roundsInAmmoRack(combat, index, bins.length)) continue;
+      const bin = bins[index];
+      bin.hp = Math.max(0, bin.hp - moduleDamage);
+      if (refreshModuleState(bin) === 'red') ammoRacked = true;
+    }
+    refreshAmmoRackSummary(combat, bins);
   }
 
   combat.fire.ticksLeft -= 1;

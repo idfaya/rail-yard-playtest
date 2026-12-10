@@ -234,6 +234,7 @@ export interface ArmorPlateIntersection extends IntersectionBase {
 export interface ArmorModuleIntersection extends IntersectionBase {
   kind: 'module';
   module: ModuleId;
+  ammoRackIndex?: number;
   external?: boolean;
   barrel?: boolean;
   barrelRadiusM?: number;
@@ -293,6 +294,7 @@ interface BlastTarget {
   kind: 'module' | 'crew';
   name: string;
   crewCompartment?: 'hull' | 'turret';
+  ammoRackIndex?: number;
   external: boolean;
   point: Vector3;
 }
@@ -1316,11 +1318,25 @@ function traceModuleVolumes(
   volumes: readonly ArmorModuleVolume[] | undefined,
   trackShapes: readonly TrackPrismShape[] | null,
   out: ArmorIntersection[],
+  splitAmmoRacks: boolean,
 ): void {
   if (!volumes) return;
+  let ammoRackIndex = 0;
   for (const volume of volumes) {
     if (hasTrackShape(trackShapes, volume.module)) continue;
     const frame = volume.roofGunFollow ? FR_ROOF : volume.gunFollow ? FR_GUN : volume.turretLocal ? FR_TURRET : FR_HULL;
+    if (splitAmmoRacks && volume.module === 'ammoRack') {
+      for (const shape of blastModuleShapes(volume)) {
+        const index = ammoRackIndex++;
+        const isShape = 'kind' in shape;
+        const t = isShape ? intersectVolumeShape(frame, shape) : intersectAABB(frame, shape.min, shape.max);
+        if (t < 0 || !Number.isFinite(t)) continue;
+        const tExit = isShape ? _shapeExitT : _aabbExitT;
+        out.push(finishFrameHit({ t, tExit, kind: 'module', module: volume.module,
+          ammoRackIndex: index, external: !!volume.external }, frame, t));
+      }
+      continue;
+    }
     const t = intersectModuleVolume(frame, volume);
     if (t < 0 || !Number.isFinite(t)) continue;
     out.push(finishFrameHit({
@@ -1418,6 +1434,7 @@ export function traceTank(
   armorModel: ArmorModel,
   eraSpent: ReadonlySet<string> = EMPTY_SET,
   drone = false,
+  splitAmmoRacks = false,
 ): ArmorIntersection[] {
   buildFrames(pose, armorModel);
   localizeSegment(from, to);
@@ -1446,7 +1463,7 @@ export function traceTank(
   }
 
   if (trackShapes) traceTrackShapes(trackShapes, out);
-  traceModuleVolumes(armorModel.modules, trackShapes, out);
+  traceModuleVolumes(armorModel.modules, trackShapes, out, splitAmmoRacks);
   traceCrewVolumes(armorModel.crew, out);
   traceGunBarrel(armorModel.gunBarrel, out);
 
@@ -1537,6 +1554,14 @@ function blastModuleShapes(box: ArmorModuleVolume): readonly (AabbPart | ArmorVo
   return [box];
 }
 
+export function ammoRackCount(armor: Pick<ArmorModel, 'modules'> | null | undefined): number {
+  let count = 0;
+  for (const volume of armor?.modules ?? []) {
+    if (volume.module === 'ammoRack') count += blastModuleShapes(volume).length;
+  }
+  return count;
+}
+
 function blastModuleExternal(box: ArmorModuleVolume): boolean {
   if (box.external !== undefined) return box.external;
   return box.module === 'optics' || box.module === 'trackL' || box.module === 'trackR';
@@ -1547,6 +1572,7 @@ function appendBlastModuleTargets(
   out: BlastTarget[],
 ): void {
   if (!modules) return;
+  let ammoRackIndex = 0;
   for (const box of modules) {
     const matrix = box.roofGunFollow ? _roofM : box.gunFollow ? _gunM : box.turretLocal ? _turretM : _hullM;
     const external = blastModuleExternal(box);
@@ -1555,6 +1581,7 @@ function appendBlastModuleTargets(
       out.push({
         kind: 'module',
         name: box.module,
+        ...(box.module === 'ammoRack' ? { ammoRackIndex: ammoRackIndex++ } : {}),
         external,
         point: new Vector3(center[0], center[1], center[2]).applyMatrix4(matrix),
       });

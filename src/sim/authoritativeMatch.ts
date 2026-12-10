@@ -755,7 +755,7 @@ function firstTankTrace(
     const pose = tankPoseFromState(target.state);
     if (body) pose.turretWorld = wreckTurretMatrix(body, target.state.modeScale ?? 1);
     const hits = traceTank(shell.prevPos, shell.pos, pose, target.spec.armor,
-      target.combat.eraSpent, shell.spec.tracer === 'DRONE');
+      target.combat.eraSpent, shell.spec.tracer === 'DRONE', !!target.combat.ammoRackBins);
     if (!hits.length) continue;
     const distance = shell.prevPos.distanceTo(hits[0]!.point);
     if (distance < bestDistance) {
